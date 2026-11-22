@@ -4,17 +4,13 @@ export const email = "g@gildrb.com";
 export type Link = { label: string; href: string };
 
 /**
- * The About sentence in its parts. The homepage links the employer and, on phones, keeps its name
- * and the closing part whole, so the line breaks between them; everything else reads the sentence
- * whole (`person.about`). profile.json gives the employer as `worksFor`.
+ * The About sentence, on the homepage and in every page, feed and identity file
+ * (`person.about`). profile.json gives the employer as `worksFor`.
  */
 export const about = {
-  lead: "Design engineer at",
   employer: { label: "Sybil Solutions", href: "https://www.sybilsolutions.ai/" },
-  place: "based in Germany.",
-  /** What the homepage's About shows; metadata keeps the sentence above (`person.about`). */
-  shown: "Designer and programmer based in Germany.",
-} as const satisfies { lead: string; employer: Link; place: string; shown: string };
+  shown: "Designer and programmer, based in Germany.",
+} as const satisfies { employer: Link; shown: string };
 
 /**
  * Who this site is about. Keep it to facts that stay true: every page, feed and identity
@@ -29,7 +25,7 @@ export const person = {
   alternateNames: ["Gil", "gildrb", "Gil Rodrigues Barbosa", "Gil Domingos Rodrigues Barbosa"],
   role: "Design Engineer",
   /** The About text: the homepage, metadata, feeds and llms.txt. */
-  about: `${about.lead} ${about.employer.label}, ${about.place}`,
+  about: about.shown,
 } as const;
 
 /** The signature on every page, in the build's year. */
