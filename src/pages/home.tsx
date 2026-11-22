@@ -17,7 +17,7 @@ import {
 } from "../layout.tsx";
 import { sources } from "../markdown.tsx";
 import { media as artwork } from "../media.ts";
-import { about, cases, developers, origin, person, profiles, projects } from "../site.ts";
+import { about, cases, developers, origin, person, profiles } from "../site.ts";
 import { media, motion, space } from "../tokens.stylex.ts";
 import { ui } from "../ui.tsx";
 import { shareFrame } from "../og.tsx";
@@ -29,8 +29,9 @@ export type Preview = { href: string; id: string };
 
 const title = `${person.name} (${person.handle})`;
 
-/** What search results show under the name: the About text, then the projects by name. */
-const description = `${person.about} Projects: ${projects.map((project) => project.title).join(", ")}.`;
+/** What search results and link previews show under the name. */
+const description =
+  "Designer and programmer, based in Germany. Clients include: Exo Labs, Local Studio, Local AI, n0thing and mL7.";
 
 /** Machine-readable versions of this page, advertised to crawlers and agents. */
 const alternates: [rel: string, type: string, path: string, title: string][] = [
