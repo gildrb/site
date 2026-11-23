@@ -24,8 +24,8 @@ export type Media = {
   /** Archive work that no case page shows but that belongs to this case study (its slug). */
   project?: string;
   /**
-   * Shown only as the homepage preview (`preview.ts`) of this project (its slug), which has no
-   * page here to take one from; no page shows it.
+   * Shown only as the homepage preview (`preview.ts`) of the row linking here (its `href`),
+   * before any lead picture of its page; no page shows it.
    */
   preview?: string;
 };
@@ -464,11 +464,27 @@ export const media: Readonly<Record<string, Media>> = {
     width: 1280,
     height: 720,
   },
-  /** Eukhe has no page here; this is its homepage preview only. */
-  "eukhe-session": {
-    alt: "Eukhe in a terminal: asked which formats a project's CLI exports, it searches and reads the code, then lists each format with the file that encodes it",
-    preview: "eukhe",
-    width: 1920,
-    height: 1200,
+  /** Eukhe's README animations, one after another (`scripts/readme-previews.py`). */
+  "eukhe-checks": {
+    alt: "Animated diagrams from the Eukhe README: an agent sorts a list, the check catches what it got wrong, a budget stops a round, a crash resumes, two child agents sort halves",
+    preview: "https://eukhe.com/",
+    width: 960,
+    height: 600,
+    video: true,
+  },
+  /** The mL7 mark optically centred in the preview's frame (`scripts/ml7-preview.py`). */
+  "ml7-preview": {
+    alt: "mL7 logo: black ML letters with an orange brushstroke 7",
+    preview: "/ml7",
+    width: 1600,
+    height: 1000,
+  },
+  /** Elpis's README animation (`scripts/readme-previews.py`). */
+  "elpis-demo": {
+    alt: "Eukhe in a phone terminal, driving Qwen3.8-27B served by Elpis: the model's reasoning streams in",
+    preview: "https://github.com/gildrb/elpis",
+    width: 480,
+    height: 300,
+    video: true,
   },
 };

@@ -1,15 +1,16 @@
 // Desktop homepage: the row under the pointer, in keyboard focus or selected with J and K
-// (`keys.ts`) shows its page's lead picture below the table (`Previews` in home.tsx). The page
-// carries only the empty room, and the pictures as data in its head; after the first paint, when
+// (`keys.ts`) shows its page's lead picture (`Previews` in home.tsx). The page carries only the
+// empty room below the table, and the pictures as data in its head; after the first paint, when
 // the browser is idle, each picture is made, loaded and decoded at the size it shows at, so the
 // first hover finds it ready. Every picture shares one frame: the text column's full width (its
 // four fields), 16:10, its top and height on the 8px grid, filled edge to edge and cropped to it.
 // A picture shows only once ready, and only where the frame fits above the page's bottom inset;
-// in less room nothing shows.
+// in less room nothing shows. The frame stands below the table, or, once a project lights, under
+// Projects with Work slid down by its height (`Slot`).
 
 import * as stylex from "@stylexjs/stylex";
 import { h, render } from "preact";
-import { previewFrame, previewGrid } from "./preview-frame.ts";
+import { previewFrame, previewGrid, previewStyles as styles, wall } from "./preview-frame.ts";
 import { ui } from "./ui.tsx";
 
 /** A still picture: its file and, where it has more widths, their set. */
@@ -29,47 +30,99 @@ type Highlight = Still & { fit: Fit };
 export type PreviewData =
   | ({ $: "Image"; href: string } & Still)
   | { $: "Video"; href: string; poster: string; src: string }
-  /** The CURVES specimen (`islands/curves.tsx`), live, as its case page opens. */
-  | { $: "Specimen"; href: string; font: string }
-  /** The Archive row: chosen archive pictures, one after another. */
+  /** The CURVES specimen (`islands/curves.tsx`), live, as its case page opens; `poster` is its
+   * still, shown without JavaScript (`home.tsx`). */
+  | { $: "Specimen"; href: string; font: string; poster: string }
+  /** The Archive row: a wall of chosen archive pictures, one swapping at a time. */
   | { $: "Cycle"; href: string; highlights: Highlight[] };
-
-/** How long each archive picture stands before the next takes its place. */
-const cycleStep = 650;
 
 const desktop = matchMedia("(min-width: 768px)");
 const hover = matchMedia("(hover: hover)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+/** Milliseconds a shown picture stays once nothing is lit, before it closes. */
+const linger = 240;
 
 /** `animate` plays or pauses a moving picture (a recording, the specimen); null for a still. */
-type Picture = { box: HTMLElement; data: PreviewData; animate: ((on: boolean) => void) | null };
+type Picture = {
+  box: HTMLElement;
+  data: PreviewData;
+  animate: ((on: boolean) => void) | null;
+  /** A project's: shown in the frame under Projects rather than in the room below the table. */
+  inSlot: boolean;
+};
 
+/**
+ * A lit project shows its picture in the frame over the spacer under Projects (`slotStyles`),
+ * which opens while that row stays lit; every other row shows its picture in the room below the
+ * table. Each picture lives in one of the two, so none ever changes place.
+ */
 export function enablePreview(): void {
   const area = document.querySelector<HTMLElement>("[data-previews]");
+  const slotFrame = document.querySelector<HTMLElement>("[data-slot-frame]");
   const list = document.querySelector<HTMLElement>("[data-rows]");
+  const spacer = list?.querySelector<HTMLElement>("[data-slot]");
+  const table = list?.closest<HTMLElement>("[data-portfolio]");
   const source = document.getElementById("preview-data")?.textContent;
-  if (!area || !list || !source) return;
+  if (!area || !slotFrame || !list || !spacer || !table || !source) return;
   const parsed: unknown = JSON.parse(source);
   const data = Array.isArray(parsed) ? parsed.filter(isPreviewData) : [];
+  const root = document.documentElement;
   /** By the row's link; made on first load. */
   const pictures = new Map<string, Picture>();
   const ready = new Set<Picture>();
   let fits = false;
+  /** The spacer's height while open: the gap above the frame and the frame. */
+  let open = 0;
   let hovered: Element | null = null;
   let focused: Element | null = null;
   let current: Picture | undefined;
+  let showing = false;
   /** The row whose picture shows: the next row's place against it sets the slide's direction. */
   let currentRow: Element | null = null;
 
+  const holder = (picture: Picture) => (picture.inSlot ? slotFrame : area);
+
   const place = () => {
-    const frame = previewFrame(area.getBoundingClientRect(), previewGrid);
+    // At rest: the spacer, open or opening, takes its height from the room below the table.
+    const opened = spacer.getBoundingClientRect();
+    const actual = area.getBoundingClientRect();
+    const room = new DOMRect(
+      actual.x,
+      actual.y - opened.height,
+      actual.width,
+      actual.height + opened.height,
+    );
+    const frame = previewFrame(room, previewGrid);
     fits = desktop.matches && frame.fits;
-    for (const { box } of pictures.values()) {
-      box.style.top = `${frame.top}px`;
+    // As far below Projects as the room stands below the table, on the 8px grid.
+    const gap = actual.top - table.getBoundingClientRect().bottom;
+    const top = Math.ceil((opened.top + gap) / previewGrid.unit) * previewGrid.unit - opened.top;
+    open = top + frame.height;
+    slotFrame.style.left = `${actual.left}px`;
+    slotFrame.style.top = `${opened.top}px`;
+    slotFrame.style.width = `${frame.width}px`;
+    for (const picture of pictures.values()) {
+      const { box } = picture;
+      box.style.top = `${picture.inSlot ? top : frame.top - opened.height}px`;
       box.style.width = `${frame.width}px`;
       box.style.height = `${frame.height}px`;
     }
     update();
+  };
+
+  /** Pending close while nothing is lit (`linger`); 0 when none. */
+  let closing = 0;
+
+  const show = (shown: boolean) => {
+    showing = shown;
+    const inSlot = shown && current?.inSlot === true;
+    area.toggleAttribute("data-shown", shown && !inSlot);
+    // Only on a change of state: a page coming home may hold the spacer open (`morph.ts`).
+    if (inSlot || slotFrame.hasAttribute("data-shown")) {
+      root.style.setProperty("--preview-slot", `${inSlot ? open : 0}px`);
+    }
+    slotFrame.toggleAttribute("data-shown", inSlot);
+    if (shown) current?.animate?.(true);
   };
 
   const update = () => {
@@ -79,22 +132,38 @@ export function enablePreview(): void {
       : null;
     const picture = pictures.get(row?.getAttribute("href") ?? "");
     const shown = picture !== undefined && fits && ready.has(picture);
+    // Nothing lit: the picture stays a moment, so a pointer that slips off and comes back finds
+    // it still there. Another row lit switches at once.
+    if (!shown && showing) {
+      if (closing === 0) {
+        closing = window.setTimeout(() => {
+          closing = 0;
+          show(false);
+        }, linger);
+      }
+      return;
+    }
+    window.clearTimeout(closing);
+    closing = 0;
     if (shown && row !== null && picture !== current) {
-      const side = entrySide(currentRow, row, area.hasAttribute("data-shown"));
-      if (current) leave(current.box, side);
+      const into = holder(picture);
+      const together = current !== undefined && holder(current) === into;
+      const side = entrySide(together ? currentRow : null, row, into.hasAttribute("data-shown"));
+      if (current) leave(current.box, together ? side : "InPlace");
       current?.animate?.(false);
       enter(picture.box, side);
       current = picture;
       currentRow = row;
     }
-    area.toggleAttribute("data-shown", shown);
-    if (shown) current?.animate?.(true);
+    show(shown);
   };
 
-  // A moving picture runs while it shows and stops once its fade has ended.
-  area.addEventListener("transitionend", () => {
-    if (!area.hasAttribute("data-shown")) current?.animate?.(false);
-  });
+  // A moving picture runs while it shows and stops once its fade or the slot's close has ended.
+  const settle = () => {
+    if (!showing) current?.animate?.(false);
+  };
+  area.addEventListener("transitionend", settle);
+  slotFrame.addEventListener("transitionend", settle);
 
   list.addEventListener("pointerover", (event) => {
     if (event.pointerType === "touch" || !hover.matches) return;
@@ -134,9 +203,13 @@ export function enablePreview(): void {
       box.dataset.morphImage = "";
       // Decoration only: nothing in it takes focus or the pointer.
       box.inert = true;
-      const picture: Picture = { box, data: item, animate: null };
+      const link = [...list.querySelectorAll("a[href]")].find(
+        (each) => each.getAttribute("href") === item.href,
+      );
+      const inSlot = link !== undefined && link.closest('[data-group="Projects"]') !== null;
+      const picture: Picture = { box, data: item, animate: null, inSlot };
       pictures.set(item.href, picture);
-      area.append(box);
+      (inSlot ? slotFrame : area).append(box);
     }
     place();
     for (const picture of pictures.values()) {
@@ -168,7 +241,12 @@ function isPreviewData(value: unknown): value is PreviewData {
         typeof value.src === "string"
       );
     case "Specimen":
-      return "font" in value && typeof value.font === "string";
+      return (
+        "font" in value &&
+        typeof value.font === "string" &&
+        "poster" in value &&
+        typeof value.poster === "string"
+      );
     case "Cycle":
       return (
         "highlights" in value &&
@@ -230,15 +308,20 @@ function sideAttribute(side: Side): string | null {
   }
 }
 
-/** Puts a picture at its entry side at once, then lets it travel to the frame. */
+/**
+ * Puts a picture at its entry side at once, then lets it travel to the frame. One still on its
+ * way out turns back from where it is instead, so a quick return never jumps.
+ */
 function enter(box: HTMLElement, side: Side): void {
   const attribute = sideAttribute(side);
-  box.setAttribute("data-instant", "");
-  if (attribute === null) box.removeAttribute("data-side");
-  else box.setAttribute("data-side", attribute);
-  // Commits the start position before the transition back to the frame begins.
-  void box.offsetWidth;
-  box.removeAttribute("data-instant");
+  if (box.getAnimations().length === 0) {
+    box.setAttribute("data-instant", "");
+    if (attribute === null) box.removeAttribute("data-side");
+    else box.setAttribute("data-side", attribute);
+    // Commits the start position before the transition back to the frame begins.
+    void box.offsetWidth;
+    box.removeAttribute("data-instant");
+  }
   // The side's offset and the frame's position share a specificity: the side must go to land.
   box.removeAttribute("data-side");
   box.setAttribute("data-current", "");
@@ -275,13 +358,13 @@ function decoded(image: HTMLImageElement): Promise<boolean> {
   );
 }
 
-/** A still's <img>, fetched at the frame's width. */
-function still({ src, srcset }: Still, box: HTMLElement, className: string): HTMLImageElement {
+/** A still's <img>, fetched at `width` CSS pixels. */
+function still({ src, srcset }: Still, width: number, className: string): HTMLImageElement {
   const image = document.createElement("img");
   image.className = className;
   image.alt = "";
   image.decoding = "async";
-  image.sizes = `${box.offsetWidth || previewGrid.column}px`;
+  image.sizes = `${width}px`;
   if (srcset !== null) image.srcset = srcset;
   image.src = src;
   return image;
@@ -298,7 +381,7 @@ async function fill(picture: Picture): Promise<boolean> {
   const className = stylex.props(ui.edge, ui.artCorner, styles.picture).className ?? "";
   switch (data.$) {
     case "Image": {
-      const image = still(data, box, className);
+      const image = still(data, box.offsetWidth || previewGrid.column, className);
       box.append(image);
       return decoded(image);
     }
@@ -336,42 +419,79 @@ async function fill(picture: Picture): Promise<boolean> {
       );
     }
     case "Cycle": {
-      // Stacked in the frame, one showing at a time, in an order shuffled for each visit. A picture
-      // joins the cycle once decoded, so none shows half-loaded; the first decoded makes the row
-      // ready.
-      const stacked =
-        stylex.props(ui.edge, ui.artCorner, styles.picture, styles.stacked).className ?? "";
-      const images = shuffled(data.highlights).map((each) => {
-        const image = still(each, box, stacked);
-        box.append(image);
-        return { image, fit: each.fit };
+      // A wall of the archive: six pieces at once, in an order shuffled for each visit, one tile
+      // turning to another piece every `wall.swapEvery`, so the row shows the range of the work at a
+      // glance and keeps moving. A piece joins once decoded, so none shows half-loaded; the row is
+      // ready once the wall is full.
+      const grid = document.createElement("div");
+      grid.className = stylex.props(ui.edge, ui.artCorner, styles.wall).className ?? "";
+      box.append(grid);
+      const tiles = Array.from({ length: wall.columns * wall.rows }, () => {
+        const tile = document.createElement("div");
+        tile.className = stylex.props(styles.tile).className ?? "";
+        grid.append(tile);
+        return tile;
       });
-      const ready = new Set<HTMLImageElement>();
-      let shown: HTMLImageElement | undefined;
-      const show = (image: HTMLImageElement) => {
-        shown?.style.removeProperty("visibility");
-        image.style.visibility = "visible";
-        shown = image;
+      const tileImage = stylex.props(styles.tileImage).className ?? "";
+      const width = Math.ceil(previewGrid.column / wall.columns);
+      const pool: HTMLImageElement[] = [];
+      const full = Math.min(tiles.length, data.highlights.length);
+      /** Hangs a decoded piece in the first empty tile, else keeps it for a swap; whether it
+       * completed the wall. */
+      const hang = (image: HTMLImageElement): boolean => {
+        const empty = tiles.find((tile) => tile.childElementCount === 0);
+        if (empty === undefined) {
+          pool.push(image);
+          return false;
+        }
+        empty.append(image);
+        return tiles.filter((tile) => tile.childElementCount > 0).length === full;
       };
-      const next = () => {
-        const cycle = images.flatMap(({ image }) => (ready.has(image) ? [image] : []));
-        const at = shown === undefined ? -1 : cycle.indexOf(shown);
-        const image = cycle[(at + 1) % cycle.length];
-        if (image !== undefined) show(image);
+      let last: HTMLElement | undefined;
+      const swap = () => {
+        const others = tiles.filter((each) => each !== last);
+        const tile = others[Math.floor(Math.random() * others.length)];
+        const incoming = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+        if (tile === undefined || incoming === undefined) return;
+        last = tile;
+        const outgoing = tile.lastElementChild;
+        // The new piece rises into the tile as a preview enters its frame; the old one lifts away
+        // under it and goes back to the pool once faded.
+        incoming.removeAttribute("data-leave");
+        incoming.setAttribute("data-enter", "");
+        tile.append(incoming);
+        // Commits the start below the tile before the rise begins.
+        void incoming.offsetWidth;
+        incoming.removeAttribute("data-enter");
+        if (!(outgoing instanceof HTMLImageElement)) return;
+        outgoing.setAttribute("data-leave", "");
+        const gone = (event: TransitionEvent) => {
+          if (event.propertyName !== "opacity") return;
+          outgoing.removeEventListener("transitionend", gone);
+          outgoing.remove();
+          pool.push(outgoing);
+        };
+        outgoing.addEventListener("transitionend", gone);
       };
+
+      // 0 while still. Lit again while running, it keeps its beat: every pointer move over the row
+      // asks for it.
       let timer = 0;
       picture.animate = (on) => {
-        clearInterval(timer);
-        if (on && !reducedMotion.matches) timer = window.setInterval(next, cycleStep);
+        if (!on) {
+          window.clearInterval(timer);
+          timer = 0;
+        } else if (timer === 0 && !reducedMotion.matches) {
+          timer = window.setInterval(swap, wall.swapEvery);
+        }
       };
-      return Promise.any(
-        images.map(async ({ image, fit }) => {
-          if (!(await decoded(image))) throw new Error(`Archive picture failed: ${image.src}`);
-          if (fit === "Contain") standOnGround(image);
-          ready.add(image);
-          if (shown === undefined) show(image);
-        }),
-      ).then(
+      const loads = shuffled(data.highlights).map(async (each) => {
+        const image = still(each, width, tileImage);
+        if (!(await decoded(image))) throw new Error(`Archive picture failed: ${image.src}`);
+        if (each.fit === "Contain") standOnGround(image);
+        if (!hang(image)) throw new Error("The wall was full already, or is not yet.");
+      });
+      return Promise.any(loads).then(
         () => true,
         () => false,
       );
@@ -426,51 +546,3 @@ function edgeColor(image: HTMLImageElement): string | null {
     Math.round(corners.reduce((sum, pixel) => sum + (pixel[channel] ?? 0), 0) / corners.length);
   return `rgb(${mean(0)} ${mean(1)} ${mean(2)})`;
 }
-
-const styles = stylex.create({
-  /**
-   * One picture in the shared frame. The current one stands in it; the others wait 40px off it,
-   * slightly smaller and blurred, on the side they leave by or come in from (`data-side`). Moving
-   * between rows slides the pictures with the table's direction; reduced motion only fades.
-   */
-  preview: {
-    position: "absolute",
-    left: 0,
-    width: 0,
-    height: 0,
-    opacity: { default: 0, ":is([data-current])": 1 },
-    transform: {
-      default: "scale(.96)",
-      ":is([data-side=below])": "translateY(40px) scale(.96)",
-      ":is([data-side=above])": "translateY(-40px) scale(.96)",
-      ":is([data-current])": "none",
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    filter: { default: "blur(8px)", ":is([data-current])": "none" },
-    transitionProperty: "opacity, transform, filter",
-    transitionDuration: { default: "260ms, 560ms, 320ms", ":is([data-instant])": "0s" },
-    // Transform on a spring-like overshoot: the picture lands a touch past the frame and settles.
-    transitionTimingFunction: "ease-out, cubic-bezier(.34,1.36,.64,1), ease-out",
-  },
-  /**
-   * Fills the frame, cropped to it rather than shrunk: screenshots keep their top, where a
-   * window's title and a page's opening are.
-   */
-  picture: {
-    display: "block",
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    objectPosition: "top",
-  },
-  /**
-   * The archive's pictures, one over another; only the one shown is visible. Cropped about the
-   * centre, where a piece of work sits, or shown whole on its own ground (`fit`).
-   */
-  stacked: {
-    position: "absolute",
-    inset: 0,
-    visibility: "hidden",
-    objectPosition: "center",
-  },
-});

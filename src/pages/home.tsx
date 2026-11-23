@@ -17,10 +17,12 @@ import {
 } from "../layout.tsx";
 import { sources } from "../markdown.tsx";
 import { media as artwork } from "../media.ts";
-import { about, cases, developers, origin, person, profiles } from "../site.ts";
-import { media, motion, space } from "../tokens.stylex.ts";
+import { about, cases, developers, origin, person, profiles, projects } from "../site.ts";
+import { colors, media, motion, space } from "../tokens.stylex.ts";
 import { ui } from "../ui.tsx";
 import { shareFrame } from "../og.tsx";
+import { travelName, travelRule } from "../morph.ts";
+import { previewGrid, slotStyles } from "../preview-frame.ts";
 import type { Fit, PreviewData } from "../preview.ts";
 import { versioned } from "../versioned.ts";
 
@@ -45,15 +47,7 @@ const alternates: [rel: string, type: string, path: string, title: string][] = [
   ["service-doc", "text/html", `/${developers.slug}`, developers.description],
 ];
 
-function Head({
-  shareImage,
-  previews,
-  work,
-}: {
-  shareImage: string;
-  previews: readonly Preview[];
-  work: readonly Work[];
-}) {
+function Head({ shareImage, data }: { shareImage: string; data: readonly PreviewData[] }) {
   return (
     <>
       <meta name="description" content={description} />
@@ -88,7 +82,10 @@ function Head({
       <script
         type="application/json"
         id="preview-data"
-        dangerouslySetInnerHTML={{ __html: scriptJson(previewData(previews, work)) }}
+        dangerouslySetInnerHTML={{ __html: scriptJson(data) }}
+      />
+      <style
+        dangerouslySetInnerHTML={{ __html: `@media (scripting:none){${staticPreviewCss(data)}}` }}
       />
     </>
   );
@@ -103,11 +100,12 @@ export function Home({
   work: readonly Work[];
   previews: readonly Preview[];
 }) {
+  const data = previewData(previews, work);
   return (
     <Document
       assets={assets}
       title={title}
-      head={<Head shareImage={assets.shareImage} previews={previews} work={work} />}
+      head={<Head shareImage={assets.shareImage} data={data} />}
       mono={false}
       home
     >
@@ -147,10 +145,87 @@ export const livePreviews: ReadonlySet<string> = new Set(["curves-demo"]);
  * row's fade (`motion.response`). Only the empty room is markup, so it never shifts the page;
  * the pictures travel as data in the head (`previewData`), which `preview.ts` turns into
  * elements after the first paint, loads, fits to the room and shows one at a time. Decoration:
- * the row already names what it shows.
+ * the row already names what it shows. Without JavaScript one empty frame takes the lit row's
+ * still from CSS in the head (`staticPreviewCss`, under `scripting: none`), so the body carries
+ * no picture.
  */
 function Previews() {
-  return <div {...stylex.props(styles.previews)} aria-hidden="true" data-previews />;
+  return (
+    <>
+      {/* A project's picture, over the room the table opens under Projects (`slotStyles`). */}
+      <div
+        {...stylex.props(slotStyles.height, styles.slotFrame)}
+        aria-hidden="true"
+        data-slot-frame
+      />
+      <div {...stylex.props(styles.previews)} aria-hidden="true" data-previews>
+        {/* Without JavaScript only (`staticPreviewCss`); otherwise an empty box of no size. */}
+        <div data-preview-still />
+      </div>
+    </>
+  );
+}
+
+/** What a row shows without JavaScript: a still, the first of the archive's. */
+function stillOf(item: PreviewData): string | null {
+  switch (item.$) {
+    case "Image":
+      return item.src;
+    case "Video":
+    case "Specimen":
+      return item.poster;
+    case "Cycle":
+      return item.highlights[0]?.src ?? null;
+    default: {
+      const unknown: never = item;
+      return unknown;
+    }
+  }
+}
+
+/**
+ * Without JavaScript: the frame at the room's top takes the still of the row under the pointer
+ * or in keyboard focus (`stillOf`), entering as `preview.ts`'s pictures do, and only where the
+ * room fits it (`previewFrame`). Its still is a background, fetched on the first hover; it
+ * stays through the fade out (`allow-discrete`). The shown frame and each row's title carry
+ * their names for the trip to the row's page (`staticMorphCss`).
+ */
+function staticPreviewCss(data: readonly PreviewData[]): string {
+  const height = previewGrid.column * previewGrid.ratio;
+  const frame = "[data-preview-still]";
+  const shown = data.flatMap((item) => {
+    const still = stillOf(item);
+    if (still === null) return [];
+    const name = travelName(item.href);
+    const selector = `:root:has([data-rows] a[href="${item.href}"]:is(:hover,:focus-visible)) ${frame}`;
+    return [
+      `${selector}{opacity:1;transform:none;filter:none;background-image:url("${still}")}`,
+      name === null ? "" : travelRule(selector, name, "Image"),
+    ];
+  });
+  const titles = projects.flatMap(({ href }) => {
+    const name = travelName(href);
+    return name === null ? [] : [travelRule(rowTitle(href), name, "Title")];
+  });
+  const archive = travelName("/all");
+  return [
+    "[data-previews]{opacity:1;container-type:size}",
+    [
+      `${frame}{position:absolute;top:0;left:0;width:min(${previewGrid.column}px,100%);aspect-ratio:${1 / previewGrid.ratio}`,
+      "background:center top/cover no-repeat",
+      `border-radius:calc(2 * ${space.radius});corner-shape:squircle;box-shadow:inset 0 0 0 1px ${colors.hairline}`,
+      "opacity:0;transform:scale(.96);filter:blur(8px)",
+      "transition:opacity 260ms ease-out,transform 560ms cubic-bezier(.34,1.36,.64,1),filter 320ms ease-out,background-image 520ms allow-discrete}",
+    ].join(";"),
+    `@container (height>=${height}px) or (aspect-ratio<=${1 / previewGrid.ratio}){${shown.join("")}}`,
+    ...titles,
+    ...(archive === null ? [] : [travelRule(rowTitle("/all"), archive, "Title")]),
+  ].join("\n");
+}
+
+/** A homepage row's title, by the row's link. */
+function rowTitle(href: string): string {
+  return `[data-portfolio] a[href="${href}"] [data-morph="row"]`;
 }
 
 /**
@@ -179,8 +254,10 @@ const archiveHighlights: readonly { id: string; fit: Fit }[] = [
  */
 function previewData(previews: readonly Preview[], work: readonly Work[]): PreviewData[] {
   const rows: PreviewData[] = previews.map(({ href, id }) => {
-    if (id === "curves-demo")
-      return { $: "Specimen", href, font: versioned("/fonts/curves.woff2") };
+    if (id === "curves-demo") {
+      const font = versioned("/fonts/curves.woff2");
+      return { $: "Specimen", href, font, poster: sources("curves-poster").src };
+    }
     const item = artwork[id];
     if (!item) throw new Error(`Unknown media id: ${id}`);
     const { src, srcset } = sources(id);
@@ -235,12 +312,22 @@ const styles = stylex.create({
     gridRow: 3,
     position: "relative",
     minHeight: 0,
-    // The pictures never size the page: the room is what the layout leaves.
-    overflow: "hidden",
+    // Unclipped: a picture arrives from 40px above or below its place (`previewStyles.preview`)
+    // and its spring overshoots; the fixed homepage viewport keeps it from sizing the page.
     pointerEvents: "none",
     opacity: { default: 0, ":is([data-shown])": 1 },
     transitionProperty: "opacity",
     transitionDuration: { default: motion.response, ":is([data-shown])": "0s" },
     transitionTimingFunction: motion.responseEasing,
+  },
+  /**
+   * Fixed over the table's spacer, which `preview.ts` measures; clipped to the spacer's height as
+   * it opens, so the picture is uncovered with Work's slide and never overlaps it.
+   */
+  slotFrame: {
+    display: { default: "none", [media.desktop]: "block" },
+    position: "fixed",
+    overflow: "clip",
+    pointerEvents: "none",
   },
 });

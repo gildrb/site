@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { slotStyles } from "../preview-frame.ts";
 import { Row } from "../row.tsx";
 import { groups, projects } from "../site.ts";
 import { colors, listMarker, media, rootMarker, rowMarker, space } from "../tokens.stylex.ts";
@@ -69,7 +70,7 @@ export function Portfolio({ more }: { more: number }) {
         </h2>
         <div data-rows data-scroll-list ref={list} {...stylex.props(listMarker, styles.list)}>
           {groups.map((group, index) => (
-            <div key={group} {...stylex.props(styles.group)}>
+            <div key={group} data-group={group} {...stylex.props(styles.group)}>
               <h3
                 {...stylex.props(ui.label, ui.sans, styles.label, index > 0 && styles.laterLabel)}
               >
@@ -80,6 +81,14 @@ export function Portfolio({ more }: { more: number }) {
                 .map((project, row) => (
                   <Row key={project.href} project={project} first={row === 0} home />
                 ))}
+              {group === "Projects" && (
+                // Room for a project's preview, which `preview.ts` opens (`slotStyles`).
+                <div
+                  {...stylex.props(slotStyles.height, styles.slot)}
+                  aria-hidden="true"
+                  data-slot
+                />
+              )}
               {group === "Work" && (
                 <a
                   {...stylex.props(rowMarker, ui.text, ui.respond, ui.row, styles.archive)}
@@ -210,6 +219,11 @@ const styles = stylex.create({
     // Phones: rows set their own columns (`row.tsx`); these two serve the Archive footer.
     gridTemplateColumns: { default: "subgrid", [media.mobile]: "minmax(0, 1fr) auto" },
     columnGap: { default: null, [media.mobile]: space.mobileTableGap },
+  },
+  /** Desktop only, across the table: phones show no previews. */
+  slot: {
+    display: { default: "none", [media.desktop]: "block" },
+    gridColumn: "1 / -1",
   },
   /**
    * A group's label with a hairline drawn inside, so it adds no height. Desktop: 32px, so

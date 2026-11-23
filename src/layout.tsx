@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentChildren } from "preact";
 import { fontGate } from "./entry.ts";
 import { align } from "./align.ts";
-import { morphCss, morphScript } from "./morph.ts";
+import { morphCss, morphScript, staticMorphCss } from "./morph.ts";
 import { pageScrollbar } from "./scrollbar.ts";
 import { previewScript, themeCss } from "./theme.ts";
 import {
@@ -86,6 +86,8 @@ const globalCss = [
   "@keyframes pagebar-travel{from{transform:translateY(0)}to{transform:translateY(var(--pagebar-travel,0px))}}",
   "@supports (animation-timeline:scroll()){[data-pagebar] .thumb{animation:pagebar-travel linear both;animation-timeline:scroll(root block)}}",
   morphCss,
+  // Without JavaScript, CSS names what travels between pages instead (`staticMorphCss`).
+  `@media (scripting:none){${staticMorphCss}}`,
 ].join("\n");
 
 // Defined in the head, run at the body's end (`bodyScript`), so the bytes past `<body` stay

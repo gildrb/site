@@ -7,6 +7,7 @@ import { Email } from "../islands/email.tsx";
 import { Links } from "../links.tsx";
 import { Article, demos, leadOf, parse, sizesFor, sources } from "../markdown.tsx";
 import { type Assets, Document, JsonLd, Main, Name, Shell, Sidebar } from "../layout.tsx";
+import { leadSelector, travelName, travelRule } from "../morph.ts";
 import { Row } from "../row.tsx";
 import { livePreviews } from "./home.tsx";
 import {
@@ -47,6 +48,7 @@ function Frame({
   shareDescription = description,
   image = assets.shareImage,
   head,
+  travel,
   mono,
   heading = false,
   children,
@@ -62,12 +64,15 @@ function Frame({
   image?: string;
   current: string;
   head: preact.ComponentChildren;
+  /** The page's path, as the homepage row that opens it links it; null for pages no row opens. */
+  travel: string | null;
   mono: boolean;
   /** The archive page makes the page's name its `<h1>`. */
   heading?: boolean;
   children: preact.ComponentChildren;
 }) {
   const Title = heading ? "h1" : "p";
+  const name = travel === null ? null : travelName(travel);
   return (
     <Document
       assets={assets}
@@ -90,6 +95,13 @@ function Frame({
           <meta name="twitter:description" content={shareDescription} />
           <meta name="twitter:image" content={`${origin}${image}`} />
           {head}
+          {name !== null && (
+            <style
+              dangerouslySetInnerHTML={{
+                __html: `@media (scripting:none){${travelRule('[data-morph="page"]', name, "Title")}${travelRule(leadSelector, name, "Image")}}`,
+              }}
+            />
+          )}
         </>
       }
     >
@@ -181,6 +193,7 @@ export function CasePage({
       {...(image && { image })}
       current={item.name}
       title={item.headline}
+      travel={`/${item.slug}`}
       mono={monoBlocks(markdown)}
       head={
         <>
@@ -262,6 +275,7 @@ export function AllPage({ assets, work }: { assets: Assets; work: readonly Work[
       description={`Logos, typefaces, identities and websites by ${person.name}.`}
       current="Archive"
       mono={false}
+      travel="/all"
       heading
       head={
         <>
@@ -340,6 +354,7 @@ export function DocPage({
       description={page.description}
       current={page.name}
       mono={monoBlocks(markdown)}
+      travel={null}
       head={
         <>
           <Alternates slug={page.slug} name={page.name} />
@@ -393,6 +408,7 @@ export function ProductPage({
       description={item.description}
       current={item.name}
       mono={monoBlocks(markdown)}
+      travel={`/${item.slug}`}
       head={
         <>
           <Alternates slug={item.slug} name={item.name} />
@@ -427,6 +443,7 @@ export function ProductPage({
           markdown={markdown}
           eager
           reading
+          lead={leadOf(markdown, livePreviews)}
           codeLine={<SourcesLine links={[{ label: "Source code", href: item.repository }]} />}
           sourcesLine={item.links.length > 0 ? <SourcesLine links={item.links} /> : null}
           tool={

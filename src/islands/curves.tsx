@@ -159,8 +159,19 @@ byCharacter.set(
 byCharacter.delete("");
 const first = byCharacter.get("A") ?? 0;
 const drawn = glyphs.flatMap((glyph, index) => (character(glyph) === "" ? [] : [index]));
+/** A drawn glyph at random other than `current`: the preview's jumps (`jumpEvery`). */
+function randomDrawn(current: number): number {
+  const others = drawn.filter((index) => index !== current);
+  return others[Math.floor(Math.random() * others.length)] ?? first;
+}
+
 // While nobody points at it, the specimen steps through the drawn glyphs this often.
 const stepEvery = 800;
+/**
+ * The homepage preview (`cover`) jumps to a drawn glyph at random this often instead, the chosen
+ * cell fading across (`styles.jump`), so the whole set shows in a few seconds, never in order.
+ */
+const jumpEvery = 900;
 
 // The showcase in its own units: 4:3, with the em at 60% of its height and the cap height
 // centred, so every glyph, the tall dollar and the low comma included, stays inside.
@@ -203,20 +214,25 @@ export function Specimen({
     if (!box || !running || touched || matchMedia("(prefers-reduced-motion: reduce)").matches)
       return undefined;
     let timer = 0;
-    const step = () => {
-      setChosen((index) => drawn[(drawn.indexOf(index) + 1) % drawn.length] ?? first);
-      timer = window.setTimeout(step, stepEvery);
+    const step = () =>
+      setChosen((index) =>
+        cover ? randomDrawn(index) : (drawn[(drawn.indexOf(index) + 1) % drawn.length] ?? first),
+      );
+    const every = cover ? jumpEvery : stepEvery;
+    const tick = () => {
+      step();
+      timer = window.setTimeout(tick, every);
     };
     const watcher = new IntersectionObserver(([entry]) => {
       window.clearTimeout(timer);
-      if (entry?.isIntersecting === true) timer = window.setTimeout(step, stepEvery);
+      if (entry?.isIntersecting === true) timer = window.setTimeout(tick, every);
     });
     watcher.observe(box);
     return () => {
       window.clearTimeout(timer);
       watcher.disconnect();
     };
-  }, [touched, running]);
+  }, [touched, running, cover]);
 
   const choose = (index: number) => {
     setTouched(true);
@@ -342,7 +358,12 @@ export function Specimen({
               aria-selected={selected}
               aria-label={`${cell.name}, ${codeOf(cell)}`}
               onPointerEnter={() => choose(index)}
-              {...stylex.props(ui.respond, styles.cell, selected && styles.selected)}
+              {...stylex.props(
+                ui.respond,
+                styles.cell,
+                cover && styles.jump,
+                selected && styles.selected,
+              )}
             >
               {text === "" ? (
                 cell.label === undefined ? (
@@ -486,6 +507,12 @@ const styles = stylex.create({
   selected: {
     color: { default: colors.bg, ":hover": { [media.hover]: colors.bg } },
     backgroundColor: colors.primary,
+  },
+  /** The preview's cells: the chosen one fades across as it jumps, so the eye can follow. */
+  jump: {
+    transitionProperty: "color, background-color",
+    transitionDuration: "450ms",
+    transitionTimingFunction: "ease-out",
   },
   character: {
     fontFamily: '"CURVES"',

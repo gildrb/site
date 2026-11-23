@@ -14,6 +14,9 @@ import { colors, space } from "./tokens.stylex.ts";
  * preview frames carry `data-morph-image` (`preview.ts`).
  */
 
+/** A page's lead picture, the end of the trip its homepage preview makes. */
+export const leadSelector = "figure[data-lead] :is(img, video, [data-island] > *)";
+
 const morph = {
   key: "gildrb:morph",
   /** A note older than this belongs to an earlier click, not to this navigation. */
@@ -32,7 +35,32 @@ const morph = {
   settle: 200,
   hairline: colors.hairline,
   grid: previewGrid,
+  lead: leadSelector,
 } as const;
+
+/** Under the travelling pair, the old page stays still and the new one fades in over it. */
+const pageCss = (root: string) => [
+  `${root}::view-transition-group(root){animation:none}`,
+  `${root}::view-transition-old(root){animation:none;mix-blend-mode:normal}`,
+  `${root}::view-transition-new(root){animation:var(--morph-fade) var(--morph-fade-easing) var(--morph-delay) both morph-in;mix-blend-mode:normal}`,
+];
+
+/** The travelling title's and picture's look, for the groups `title` and `image` select. */
+const travelCss = (title: string, image: string) => [
+  `::view-transition-group(${title}),::view-transition-group(${image}){animation-duration:var(--morph-duration);animation-timing-function:var(--morph-easing)}`,
+  // Clipped to the artwork's corner (`ui.artCorner`), so the picture never travels as a rectangle.
+  `::view-transition-group(${image}){overflow:clip;border-radius:calc(2 * ${space.radius});corner-shape:squircle}`,
+  // The title's two snapshots default to stretching over the travelling box, and the row's
+  // 16px text then sits a half-line off the page's 22px text: the cross-fade shows both, a
+  // ghosted double. At their own height, centred in the line, the two coincide.
+  `::view-transition-old(${title}),::view-transition-new(${title}){height:auto;top:50%;translate:0 -50%}`,
+  `::view-transition-old(${image}),::view-transition-new(${image}){width:100%;height:100%;object-fit:cover;object-position:top;mix-blend-mode:normal}`,
+  `::view-transition-old(${image}){animation:var(--morph-image) var(--morph-fade-easing) both morph-blur-out}`,
+  `::view-transition-new(${image}){animation:var(--morph-image) var(--morph-fade-easing) both morph-blur-in}`,
+  // A picture with no counterpart on the other page leaves or arrives with the page.
+  `::view-transition-old(${image}):only-child{animation:var(--morph-fade) var(--morph-fade-easing) both morph-out}`,
+  `::view-transition-new(${image}):only-child{animation:var(--morph-fade) var(--morph-fade-easing) var(--morph-delay) both morph-in}`,
+];
 
 /**
  * The transition's look; `morphTransitions` sets the timings as custom properties. The old page
@@ -40,22 +68,8 @@ const morph = {
  */
 export const morphCss = [
   "@view-transition{navigation:auto}",
-  ":root[data-morph]::view-transition-group(root){animation:none}",
-  ":root[data-morph]::view-transition-old(root){animation:none;mix-blend-mode:normal}",
-  ":root[data-morph]::view-transition-new(root){animation:var(--morph-fade) var(--morph-fade-easing) var(--morph-delay) both morph-in;mix-blend-mode:normal}",
-  "::view-transition-group(page-title),::view-transition-group(page-image){animation-duration:var(--morph-duration);animation-timing-function:var(--morph-easing)}",
-  // Clipped to the artwork's corner (`ui.artCorner`), so the picture never travels as a rectangle.
-  `::view-transition-group(page-image){overflow:clip;border-radius:calc(2 * ${space.radius});corner-shape:squircle}`,
-  // The title's two snapshots default to stretching over the travelling box, and the row's
-  // 16px text then sits a half-line off the page's 22px text: the cross-fade shows both, a
-  // ghosted double. At their own height, centred in the line, the two coincide.
-  "::view-transition-old(page-title),::view-transition-new(page-title){height:auto;top:50%;translate:0 -50%}",
-  "::view-transition-old(page-image),::view-transition-new(page-image){width:100%;height:100%;object-fit:cover;object-position:top;mix-blend-mode:normal}",
-  "::view-transition-old(page-image){animation:var(--morph-image) var(--morph-fade-easing) both morph-blur-out}",
-  "::view-transition-new(page-image){animation:var(--morph-image) var(--morph-fade-easing) both morph-blur-in}",
-  // A picture with no counterpart on the other page leaves or arrives with the page.
-  "::view-transition-old(page-image):only-child{animation:var(--morph-fade) var(--morph-fade-easing) both morph-out}",
-  "::view-transition-new(page-image):only-child{animation:var(--morph-fade) var(--morph-fade-easing) var(--morph-delay) both morph-in}",
+  ...pageCss(":root[data-morph]"),
+  ...travelCss("page-title", "page-image"),
   // A live preview lands in an empty frame: the picture shrinks into it and dissolves on arrival.
   ":root[data-morph-land]::view-transition-old(page-image){animation:var(--morph-duration) ease-in both morph-dissolve}",
   ":root[data-morph-land]::view-transition-new(page-image){animation:none;opacity:0}",
@@ -65,6 +79,38 @@ export const morphCss = [
   "@keyframes morph-blur-out{to{filter:blur(4px)}}",
   "@keyframes morph-blur-in{from{opacity:0;filter:blur(4px)}}",
 ].join("\n");
+
+/**
+ * Without JavaScript (under `scripting: none`, beside `morphCss`): CSS alone names what travels. Every
+ * page gives its title and picture a name of its own (`travelName`), so a row and its page pair
+ * up both ways; the shared class carries the look. Unlike `morphTransitions`, every navigation
+ * fades, at the opening trip's timings, and nothing checks what is on screen.
+ */
+export const staticMorphCss = [
+  `:root{--morph-duration:${morph.grow}ms;--morph-easing:${morph.easing};--morph-fade:${morph.fade}ms;--morph-fade-easing:${morph.fadeEasing};--morph-delay:${morph.delay}ms;--morph-image:${morph.image}ms}`,
+  "@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}",
+  ...pageCss(":root"),
+  ...travelCss("*.page-title", "*.page-image"),
+].join("\n");
+
+/** What a link's title and picture travel as without JavaScript; null for another site's. */
+export function travelName(href: string): string | null {
+  return /^\/[a-z0-9-]+$/.test(href) ? `morph${href.replaceAll("/", "-")}` : null;
+}
+
+/** CSS naming `selector`'s title or picture `name` for the trip (`staticMorphCss`). */
+export function travelRule(selector: string, name: string, part: "Title" | "Image"): string {
+  switch (part) {
+    case "Title":
+      return `${selector}{view-transition-name:${name};view-transition-class:page-title}`;
+    case "Image":
+      return `${selector}{view-transition-name:${name}-image;view-transition-class:page-image}`;
+    default: {
+      const unknown: never = part;
+      return unknown;
+    }
+  }
+}
 
 /** A page path without its trailing slash, as notes compare them. */
 function pathOf(href: string): string {
@@ -123,7 +169,7 @@ function morphTransitions(
     ) ?? null;
   // The page's own title: the content heading on desktop, the name bar's on phones.
   const pageTitle = () => shown('[data-morph="page"]');
-  const lead = () => shown("figure[data-lead] :is(img, video, [data-island] > *)");
+  const lead = () => shown(config.lead);
   const clear = () => {
     delete root.dataset.morph;
     delete root.dataset.morphLand;
@@ -172,7 +218,11 @@ function morphTransitions(
         sessionStorage.setItem(`${config.key}:list`, String(scroller(row)?.scrollTop ?? 0));
       }
       from = home && onScreen(row) ? row : null;
-      image = home ? shown("[data-previews][data-shown] [data-morph-image][data-current]") : null;
+      image = home
+        ? shown(
+            ":is([data-previews], [data-slot-frame])[data-shown] [data-morph-image][data-current]",
+          )
+        : null;
     } else if (to === "/" && document.querySelector('[data-morph="page"]') !== null) {
       // Scrolled past the title, the homepage fades over instead, picture and all.
       from = pageTitle();
@@ -196,6 +246,10 @@ function morphTransitions(
     );
   });
 
+  // The spacer under Projects (`preview.ts`) when a project's picture landed in it; it closes,
+  // as after a hover, once the trip ends.
+  let opened: HTMLElement | null = null;
+
   // The homepage's preview of `project`, made at once for the picture to land in: the module
   // that makes the real ones loads after the first frame (`preview.ts`).
   const placeholder = (project: string) => {
@@ -217,6 +271,27 @@ function morphTransitions(
     const room = area.getBoundingClientRect();
     const box = frame(room, config.grid);
     if (!box.fits) return null;
+    // Where the preview showed: below the table, or for a project under Projects, its spacer
+    // opened at once, as far below them as the room stands below the table, on the grid.
+    let top = room.top + box.top;
+    const spacer = document.querySelector("[data-slot]");
+    const table = document.querySelector("[data-portfolio]");
+    const row = [...document.querySelectorAll<HTMLAnchorElement>("[data-portfolio] a[href]")].find(
+      (link) => path(link.href) === project,
+    );
+    if (
+      row !== undefined &&
+      row.closest('[data-group="Projects"]') !== null &&
+      spacer instanceof HTMLElement &&
+      table !== null
+    ) {
+      const start = spacer.getBoundingClientRect().top;
+      const gap = room.top - table.getBoundingClientRect().bottom;
+      top = Math.ceil((start + gap) / config.grid.unit) * config.grid.unit;
+      spacer.style.transition = "none";
+      root.style.setProperty("--preview-slot", `${top - start + box.height}px`);
+      opened = spacer;
+    }
     // A live preview (the CURVES specimen) has no still to land on: an empty frame takes the
     // picture, which dissolves as it arrives, as the preview leaves when no row is lit.
     let landing: HTMLElement;
@@ -243,7 +318,7 @@ function morphTransitions(
       "z-index:1",
       "pointer-events:none",
       `left:${room.left}px`,
-      `top:${room.top + box.top}px`,
+      `top:${top}px`,
       `width:${box.width}px`,
       `height:${box.height}px`,
       "object-fit:cover",
@@ -360,6 +435,14 @@ function morphTransitions(
       // The page's own work (islands, recordings) waited out the trip (`settle.ts`); it starts now.
       root.dispatchEvent(new CustomEvent("morphdone"));
       // The picture is back in its frame; it leaves as a preview does when no row is lit.
+      if (opened) {
+        const spacer = opened;
+        opened = null;
+        spacer.style.transition = "";
+        // Commits the open spacer before it closes over its own transition.
+        void spacer.offsetWidth;
+        root.style.setProperty("--preview-slot", "0px");
+      }
       if (!landed) return;
       const picture = landed;
       picture.addEventListener("transitionend", () => picture.remove(), { once: true });
