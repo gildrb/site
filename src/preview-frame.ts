@@ -94,6 +94,12 @@ export const previewStyles = stylex.create({
   },
   tile: { position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden" },
   /**
+   * An opaque ground under each tile: while a piece fades in through its blur, the tile would
+   * otherwise be see-through, and the wall's translucent hairline seams and edge would read as a
+   * bright grid for a split second. At rest the ground is invisible (the page's own colour).
+   */
+  tileGround: { backgroundColor: colors.bg },
+  /**
    * A piece in its tile, cropped about its centre. The next rises in from just below, sharp out
    * of a blur, on the frame's own spring (`preview`); the one it replaces lifts away the same way.
    */

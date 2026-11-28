@@ -11,7 +11,6 @@ import {
   typeScale,
   underline,
 } from "./tokens.stylex.ts";
-import { signature } from "./site.ts";
 
 /** Anything `stylex.props` accepts: a style, `false`, `null`, or a nested array of them. */
 export type Style = stylex.StyleXArray<stylex.CompiledStyles | boolean | null | undefined>;
@@ -264,34 +263,3 @@ export const ui = stylex.create({
     marginInlineEnd: `calc(${figureUnits.afterDash} / ${figureUnits.unitsPerEm} * 1em)`,
   },
 });
-
-/** The signature ("© 2026 Gil Rodrigues"), on a label's line. */
-export function Signature({ style }: { style: Style }) {
-  return <p {...stylex.props(ui.label, style)}>{signature}</p>;
-}
-
-/**
- * Sets an ISO date (`2026-09-08`, `2026-09`) or a range of years (`2018–2026`) in steady
- * columns: tabular digits, proportional hyphens and dashes. Only the digits take `tnum`; the
- * spacing is corrected so the figures read at the density of their row.
- */
-export function Figures({ text }: { text: string }) {
-  return (
-    <>
-      {text
-        .split(/(\d+|-|–)/)
-        .filter((part) => part !== "")
-        .map((part) =>
-          part === "-" ? (
-            <span {...stylex.props(ui.separator)}>-</span>
-          ) : part === "–" ? (
-            <span {...stylex.props(ui.rangeDash)}>–</span>
-          ) : /^\d+$/.test(part) ? (
-            <span {...stylex.props(ui.figures)}>{part}</span>
-          ) : (
-            part
-          ),
-        )}
-    </>
-  );
-}

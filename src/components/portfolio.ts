@@ -1,125 +1,141 @@
+import { Mount, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Effect, Queue, Schema, Stream } from "effect";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { Email } from "./email.ts";
+import { Row } from "../views/row.ts";
+import { Links, Signature } from "../views/links.ts";
+import { Figures } from "../views/figures.ts";
 import { slotStyles } from "../preview-frame.ts";
-import { Row } from "../row.tsx";
 import { groups, projects } from "../site.ts";
 import { colors, listMarker, media, rootMarker, rowMarker, space } from "../tokens.stylex.ts";
-import { Figures, Signature, ui } from "../ui.tsx";
-import { Links } from "../links.tsx";
-import { Email } from "./email.tsx";
+import { ui } from "../ui.ts";
+import { x } from "../x.ts";
 
-// The years the archive's work was made. Most archive pieces carry no date in `media.ts`, so the
-// span is stated here rather than derived from the dated cases.
+export const PortfolioMessage = UiSchema.TaggedEnum({
+  ChangedEdges: { top: Schema.Boolean, bottom: Schema.Boolean },
+});
+export type PortfolioMessage = typeof PortfolioMessage.Type;
+
+/** The years the archive's work was made. Most archive pieces carry no date in `media.ts`, so the
+ * span is stated here rather than derived from the dated cases. */
 const archiveSpan = "2018–2026";
 
 /**
- * The homepage table: Projects, then Work, each under a label in the header's place. The second
- * label stands two row pitches below the last row, keeping the 40px rhythm the sidebar aligns
- * to. Archive closes Work. Edge fades show while the list scrolls.
+ * Watches the list's scroller (the list on phones, the section on dense desktops) while the page
+ * lacks scroll-driven animations, which fade the edges in CSS from frame one.
  */
-export function Portfolio({ more }: { more: number }) {
-  const [edges, setEdges] = useState({ top: false, bottom: false });
-  const section = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-
-  // Fallback for browsers without scroll-driven animations (those fade in CSS from frame one).
-  // The scroller is the list on phones, the section on dense desktops.
-  useEffect(() => {
-    if (CSS.supports("animation-timeline: scroll()")) return undefined;
-    const elements = [section.current, list.current].filter((element) => element !== null);
-    const update = () => {
-      const element = elements.find((each) => getComputedStyle(each).overflowY === "auto");
-      setEdges(
-        element === undefined
-          ? { top: false, bottom: false }
-          : {
-              top: element.scrollTop > 1,
-              bottom: element.scrollHeight - element.clientHeight - element.scrollTop > 1,
-            },
+const WatchEdges = Mount.makeStream("WatchEdges", {}, (node: HTMLElement) =>
+  Stream.callback<PortfolioMessage>((queue) =>
+    Effect.gen(function* () {
+      const scrollers = [node, node.querySelector<HTMLElement>("[data-rows]")].filter(
+        (element): element is HTMLElement => element !== null,
       );
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    for (const element of elements) {
-      observer.observe(element);
-      element.addEventListener("scroll", update, { passive: true });
-    }
-    return () => {
-      observer.disconnect();
-      for (const element of elements) element.removeEventListener("scroll", update);
-    };
-  }, []);
+      const scroller = scrollers.find((element) => getComputedStyle(element).overflowY === "auto");
+      if (scroller === undefined) {
+        Queue.endUnsafe(queue);
+        return;
+      }
+      const read = () => {
+        Queue.offerUnsafe(
+          queue,
+          PortfolioMessage.ChangedEdges({
+            top: scroller.scrollTop > 1,
+            bottom: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1,
+          }),
+        );
+      };
+      const observer = new ResizeObserver(() => read());
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          observer.disconnect();
+          scroller.removeEventListener("scroll", read);
+        }),
+      );
+      observer.observe(scroller);
+      scroller.addEventListener("scroll", read, { passive: true });
+      read();
+    }),
+  ),
+);
 
-  return (
-    <div
-      data-portfolio
-      {...stylex.props(
-        styles.frame,
-        edges.top && styles.fadeTop,
-        edges.bottom && styles.fadeBottom,
-      )}
-    >
-      <section
-        data-scroll-list
-        ref={section}
-        {...stylex.props(styles.section)}
-        aria-labelledby="portfolio-title"
-      >
-        <h2 {...stylex.props(ui.srOnly)} id="portfolio-title">
-          Work
-        </h2>
-        <div data-rows data-scroll-list ref={list} {...stylex.props(listMarker, styles.list)}>
-          {groups.map((group, index) => (
-            <div key={group} data-group={group} {...stylex.props(styles.group)}>
-              <h3
-                {...stylex.props(ui.label, ui.sans, styles.label, index > 0 && styles.laterLabel)}
-              >
-                {group}
-              </h3>
-              {projects
-                .filter((project) => project.group.$ === group)
-                .map((project, row) => (
-                  <Row key={project.href} project={project} first={row === 0} home />
-                ))}
-              {group === "Projects" && (
-                // Room for a project's preview, which `preview.ts` opens (`slotStyles`).
-                <div
-                  {...stylex.props(slotStyles.height, styles.slot)}
-                  aria-hidden="true"
-                  data-slot
-                />
-              )}
-              {group === "Work" && (
-                <a
-                  {...stylex.props(rowMarker, ui.text, ui.respond, ui.row, styles.archive)}
-                  href="/all"
-                >
-                  <span
-                    {...stylex.props(ui.emphasis, ui.respondCell, styles.title)}
-                    data-morph="row"
-                  >
-                    Archive
-                  </span>
-                  <span {...stylex.props(ui.respondCell, styles.more)}>
-                    <Figures text={String(more)} /> more
-                  </span>
-                  <span {...stylex.props(ui.respondCell, styles.span)}>
-                    <Figures text={archiveSpan} />
-                  </span>
-                </a>
-              )}
-            </div>
-          ))}
-          {/* Phones: Contact and Links at the list's end, so they are reached by scrolling, not by
-              a hidden control; the portfolio is already an island, so the email is a component. */}
-          <Links place="List" email={<Email />} />
-        </div>
-        {/* Phones: the signature pinned below the scrolling list, one pitch below Archive. */}
-        <Signature style={styles.signature} />
-      </section>
-    </div>
-  );
-}
+/** The homepage table: Projects, then Work, each under a label in the header's place. The second
+ * label stands two row pitches below the last row, keeping the 40px rhythm the sidebar aligns
+ * to. Archive closes Work. Edge fades show while the list scrolls. */
+export const Portfolio = Html.component({
+  name: "Portfolio",
+  props: Schema.Struct({ more: Schema.Number }),
+  model: Schema.Struct({
+    top: Schema.Boolean,
+    bottom: Schema.Boolean,
+  }),
+  message: PortfolioMessage,
+}).make({
+  init: () => ({ top: false, bottom: false }),
+  update: {
+    ChangedEdges: ($, { top, bottom }) => $.evolve({ top, bottom }),
+  },
+  view: (h, model) => {
+    const { more } = h.props;
+    return h.div
+      .class(x(styles.frame, model.top && styles.fadeTop, model.bottom && styles.fadeBottom))
+      .attrs({ "data-portfolio": "" })
+      .onMount(WatchEdges())
+      .children(
+        h.section
+          .class(x(styles.section))
+          .attrs({ "data-scroll-list": "", "aria-labelledby": "portfolio-title" })
+          .children(
+            h.h2.class(x(ui.srOnly)).id("portfolio-title").children("Work"),
+            h.div
+              .class(x(listMarker, styles.list))
+              .attrs({ "data-rows": "", "data-scroll-list": "" })
+              .children(
+                ...groups.map((group, index) =>
+                  h.div
+                    .key(group)
+                    .class(x(styles.group))
+                    .attrs({ "data-group": group })
+                    .children(
+                      h.h3
+                        .class(x(ui.label, ui.sans, styles.label, index > 0 && styles.laterLabel))
+                        .children(group),
+                      ...projects
+                        .filter((project) => project.group.$ === group)
+                        .map((project, row) => Row(h, project, row === 0, true)),
+                      group === "Projects" &&
+                        // Room for a project's preview, which `preview.ts` opens (`slotStyles`).
+                        h.div
+                          .class(x(slotStyles.height, styles.slot))
+                          .attrs({ "aria-hidden": "true", "data-slot": "" }),
+                      group === "Work" &&
+                        h.a
+                          .class(x(rowMarker, ui.text, ui.respond, ui.row, styles.archive))
+                          .attr("href", "/all")
+                          .children(
+                            h.span
+                              .class(x(ui.emphasis, ui.respondCell, styles.title))
+                              .attr("data-morph", "row")
+                              .children("Archive"),
+                            h.span
+                              .class(x(ui.respondCell, styles.more))
+                              .children(Figures(h, String(more)), " more"),
+                            h.span
+                              .class(x(ui.respondCell, styles.span))
+                              .children(Figures(h, archiveSpan)),
+                          ),
+                    ),
+                ),
+                // Phones: Contact and Links at the list's end, so they are reached by scrolling,
+                // not by a hidden control.
+                Links(h, "List", Email(h, { key: "email" })),
+              ),
+            // Phones: the signature pinned below the scrolling list, one pitch below Archive.
+            Signature(h, styles.signature),
+          ),
+      );
+  },
+});
 
 const scrollDriven = "@supports (animation-timeline: scroll())";
 
@@ -216,7 +232,7 @@ const styles = stylex.create({
   group: {
     display: "grid",
     gridColumn: "1 / -1",
-    // Phones: rows set their own columns (`row.tsx`); these two serve the Archive footer.
+    // Phones: rows set their own columns (`views/row.ts`); these two serve the Archive footer.
     gridTemplateColumns: { default: "subgrid", [media.mobile]: "minmax(0, 1fr) auto" },
     columnGap: { default: null, [media.mobile]: space.mobileTableGap },
   },
@@ -251,8 +267,7 @@ const styles = stylex.create({
   title: {
     gridColumn: 1,
     justifySelf: "start",
-    // Dims while another row is lit, as rows' titles do; the restores nest to beat the dim
-    // (`row.tsx`).
+    // Dims while another row is lit, as rows' titles do; the restores nest to beat the dim.
     color: {
       default: "inherit",
       [media.hover]: { [stylex.when.ancestor(":hover", listMarker)]: colors.quaternary },
@@ -267,7 +282,7 @@ const styles = stylex.create({
       },
     },
   },
-  /** Phones: the signature under the list. Desktop keeps it in the sidebar (`layout.tsx`). */
+  /** Phones: the signature under the list. Desktop keeps it in the sidebar (`views/links.ts`). */
   signature: {
     display: { default: "none", [media.mobile]: "block" },
     gridColumn: "1 / -1",
@@ -279,7 +294,7 @@ const styles = stylex.create({
     gridColumn: "1 / -1",
     gridTemplateColumns: "subgrid",
     alignItems: "baseline",
-    // Phones: the rows' two-line cell, a unit above and below (`row.tsx`).
+    // Phones: the rows' two-line cell, a unit above and below (`views/row.ts`).
     paddingBlock: { default: space.unit, [media.desktop]: space.portfolioRowPadding },
     boxShadow: `inset 0 1px ${colors.hairline}`,
     color: colors.primary,
@@ -375,7 +390,7 @@ const styles = stylex.create({
   list: {
     display: "grid",
     gridColumn: "1 / -1",
-    // Phones: one column; rows set their own (`row.tsx`).
+    // Phones: one column; rows set their own (`views/row.ts`).
     gridTemplateColumns: { default: "subgrid", [media.mobile]: "minmax(0, 1fr)" },
     alignContent: "start",
     position: "relative",

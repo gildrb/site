@@ -1,12 +1,12 @@
 /**
  * The browser's own page scrollbar is hidden site-wide from the first frame (`globalCss` in
- * `layout.tsx`), and this draws the site's in its place, as superlogical.com does. The thumb
+ * `document.ts`), and this draws the site's in its place, as superlogical.com does. The thumb
  * appears when the page scrolls, when the pointer rests on the track, while the track is focused
  * or dragged, and fades out 0.7s after the reader stops; resting on it or dragging it also
  * widens it a little (see the `[data-pagebar]` rules in `globalCss`). Pressing the track jumps
  * the thumb under the pointer, and the keys a native scrollbar answers work on it.
  *
- * Self-contained on purpose: `scrollbarScript` in `layout.tsx` inlines its source at the end of
+ * Self-contained on purpose: `scrollbarScript` in `document.ts` inlines its source at the end of
  * `<body>`, so the scrollbar is live from the first frame, long before the island script's
  * module graph loads.
  */
@@ -76,7 +76,7 @@ export function pageScrollbar(): void {
     }, idle);
   };
 
-  /** Scrolls at once, past the smooth in-page scrolling `layout.tsx` gives links. */
+  /** Scrolls at once, past the smooth in-page scrolling `document.ts` gives links. */
   const scrollTo = (top: number): void => {
     const measured = measure();
     if (!measured) return;

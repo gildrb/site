@@ -1,4 +1,4 @@
-import { copyEmail } from "./islands/email.tsx";
+import { copyEmail } from "./components/email.ts";
 
 /**
  * Desktop keys, Vim's, for those who look for them; the page shows no hints:
@@ -88,7 +88,7 @@ export function enableKeys(): void {
         event.preventDefault();
         // The Contact button, where the page shows one, so it says "Copied" too.
         const button = [
-          ...document.querySelectorAll<HTMLButtonElement>('[data-island="email"] button'),
+          ...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Copy g@gildrb.com"]'),
         ].find((each) => each.getClientRects().length > 0);
         if (button) button.click();
         else void copyEmail();
@@ -105,7 +105,7 @@ export function enableKeys(): void {
  * field or an island that answers keys of its own (the Heph terminal, the CURVES specimen,
  * Archetypon). The table and the Contact button have none.
  */
-export function isCommandKey(event: KeyboardEvent): boolean {
+function isCommandKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.isComposing) return false;
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
   const target = event.target;

@@ -1,3 +1,4 @@
+/** @jsxImportSource satori/jsx */
 import { readFileSync } from "node:fs";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
@@ -123,7 +124,6 @@ function Page({ css }: { css: string }) {
   const cell = { display: "flex", ...text };
   const table = groups.flatMap((group, groupIndex) => [
     <div
-      key={group}
       style={{
         ...cell,
         position: "relative",
@@ -148,7 +148,6 @@ function Page({ css }: { css: string }) {
       .filter((project) => project.group.$ === group)
       .map((project, index) => (
         <div
-          key={project.href}
           style={{
             display: "flex",
             position: "relative",

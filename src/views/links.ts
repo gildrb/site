@@ -1,58 +1,60 @@
+import type { View } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+import { contacts, profiles, signature, type Link } from "../site.ts";
+import { media, rootMarker, space } from "../tokens.stylex.ts";
+import { ui, untranslated } from "../ui.ts";
 import * as stylex from "@stylexjs/stylex";
-import type { ComponentChildren } from "preact";
-import { contacts, type Link, profiles } from "./site.ts";
-import { media, rootMarker, space } from "./tokens.stylex.ts";
-import { Signature, type Style, ui, untranslated } from "./ui.tsx";
+import { x, type Style } from "../x.ts";
 
-/**
- * Where the links stand:
- * - `Page`: an inner page's sidebar on desktop; on phones the page's foot, before the signature,
- *   so a long page never ends in a dead end.
- * - `Home`: the homepage's sidebar, desktop only.
- * - `List`: phones, the end of the homepage's scrolling list (`portfolio.tsx`).
- */
-export type Place = "Page" | "Home" | "List";
+/** Where the links stand: an inner page's sidebar, the homepage's, or the homepage list's end. */
+type Place = "Page" | "Home" | "List";
+
+/** The signature ("© 2026 Gil Rodrigues"), on a label's line. */
+export const Signature = <M>(h: Html.H<M>, style: Style) =>
+  h.p.class(x(ui.label, style)).children(signature);
 
 /**
  * Contact, then the profile links, then the signature on desktop. Phones set Links and Contact
- * side by side, Links on the left. `email` is the copy button: an island in the page shell, the
- * component itself inside an island that is already hydrated (`portfolio.tsx`).
+ * side by side, Links on the left. `email` is the copy button: a component in the page shell.
  */
-export function Links({ place, email }: { place: Place; email: ComponentChildren }) {
-  const link = (item: Link, placement: Style, me: boolean) => (
-    <a
-      {...stylex.props(ui.quiet, ui.respond, ui.focusRing, styles.link, placement)}
-      href={item.href}
-      rel={me ? "me noopener noreferrer" : "noopener noreferrer"}
-      itemProp={place === "List" || !me ? undefined : "sameAs"}
-      {...untranslated}
-    >
-      <span data-nosnippet>{item.label}</span>
-    </a>
-  );
-  return (
-    <nav
-      {...stylex.props(ui.text, styles.links, placeStyle(place))}
-      aria-label="Public profiles and contact"
-      data-home-links={place === "Home" || undefined}
-    >
-      <div {...stylex.props(styles.linkGroup)}>
-        <p {...stylex.props(ui.label, styles.label, styles.contactLabel)}>
-          <span data-nosnippet>Contact</span>
-        </p>
-        {email}
-        {contacts.map((item) => link(item, null, false))}
-      </div>
-      <div {...stylex.props(styles.linkGroup, styles.profiles)}>
-        <p {...stylex.props(ui.label, styles.label, styles.profileLabel, styles.profileGroup)}>
-          <span data-nosnippet>Links</span>
-        </p>
-        {profiles.map((item) => link(item, styles.profileGroup, true))}
-      </div>
-      <Signature style={[styles.label, styles.sidebarSignature]} />
-    </nav>
-  );
-}
+export const Links = <M>(h: Html.H<M>, place: Place, email: View.Content<M>) => {
+  const link = (item: Link, placement: Style, me: boolean) =>
+    h.a
+      .class(x(ui.quiet, ui.respond, ui.focusRing, styles.link, placement))
+      .attrs({
+        href: item.href,
+        rel: me ? "me noopener noreferrer" : "noopener noreferrer",
+        itemProp: place === "List" || !me ? undefined : "sameAs",
+        ...untranslated,
+      })
+      .children(h.span.attr("data-nosnippet", "").children(item.label));
+  return h.nav
+    .class(x(ui.text, styles.links, placeStyle(place)))
+    .attrs({
+      "aria-label": "Public profiles and contact",
+      "data-home-links": place === "Home" ? "" : undefined,
+    })
+    .children(
+      h.div
+        .class(x(styles.linkGroup))
+        .children(
+          h.p
+            .class(x(ui.label, styles.label, styles.contactLabel))
+            .children(h.span.attr("data-nosnippet", "").children("Contact")),
+          email,
+          ...contacts.map((item) => link(item, null, false)),
+        ),
+      h.div
+        .class(x(styles.linkGroup, styles.profiles))
+        .children(
+          h.p
+            .class(x(ui.label, styles.label, styles.profileLabel, styles.profileGroup))
+            .children(h.span.attr("data-nosnippet", "").children("Links")),
+          ...profiles.map((item) => link(item, styles.profileGroup, true)),
+        ),
+      Signature(h, [styles.label, styles.sidebarSignature]),
+    );
+};
 
 function placeStyle(place: Place): Style {
   switch (place) {
@@ -69,7 +71,7 @@ function placeStyle(place: Place): Style {
   }
 }
 
-const styles = stylex.create({
+const linksStyles = stylex.create({
   links: {
     display: "flex",
     flexDirection: { default: "column", [media.mobile]: "row" },
@@ -133,3 +135,5 @@ const styles = stylex.create({
     },
   },
 });
+
+const styles = linksStyles;

@@ -5,9 +5,9 @@ import path from "node:path";
 import stylexVite from "@stylexjs/unplugin/vite";
 import { defineConfig, type Plugin } from "vite-plus";
 
-type Render = typeof import("./src/render.tsx");
+type Render = typeof import("./src/render.ts");
 
-/** The renderer module, as the bundler hands it back untyped; its signatures are `render.tsx`'s. */
+/** The renderer module, as the bundler hands it back untyped; its signatures are `render.ts`'s. */
 function isRender(module: unknown): module is Render {
   return (
     typeof module === "object" &&
@@ -26,7 +26,7 @@ function isRender(module: unknown): module is Render {
 }
 
 function renderModule(module: unknown): Render {
-  if (!isRender(module)) throw new TypeError("src/render.tsx lacks the expected exports");
+  if (!isRender(module)) throw new TypeError("src/render.ts lacks the expected exports");
   return module;
 }
 
@@ -60,7 +60,7 @@ const site: Plugin = {
     async function serve(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
       const { pathname } = new URL(request.url ?? "/", "http://localhost");
       const { render, ogImage, shareImagePath, versionedCopies } = renderModule(
-        await server.ssrLoadModule("/src/render.tsx"),
+        await server.ssrLoadModule("/src/render.ts"),
       );
       const css = stylexPlugin.__stylexCollectCss?.() ?? "";
       if (pathname === shareImagePath) {
@@ -68,7 +68,7 @@ const site: Plugin = {
         response.end(await ogImage(css));
         return true;
       }
-      const files = render({ script: "/src/client.ts", css, shareImage: shareImagePath });
+      const files = await render({ script: "/src/client.ts", css, shareImage: shareImagePath });
       // A stamped font or image: rewrite the URL so Vite serves the public file it copies.
       const copy = versionedCopies().get(pathname);
       if (copy) {
@@ -117,7 +117,7 @@ export default defineConfig({
   plugins: [stylexPlugin, site],
   environments: {
     client: { build: { rollupOptions: { input: "src/client.ts" } } },
-    ssr: { build: { outDir: ssrOutDir, rollupOptions: { input: "src/render.tsx" } } },
+    ssr: { build: { outDir: ssrOutDir, rollupOptions: { input: "src/render.ts" } } },
   },
   builder: {
     // Prerender every page: the SSR pass registers all StyleX rules, the client pass
@@ -142,7 +142,7 @@ export default defineConfig({
       await writeFile(path.join(outDir, shareImageUrl), shareImage);
       const assets = { script: `/${entry.fileName}`, css, shareImage: shareImageUrl };
       await Promise.all(
-        Object.entries(render(assets)).map(async ([file, body]) => {
+        Object.entries(await render(assets)).map(async ([file, body]) => {
           await mkdir(path.dirname(path.join(outDir, file)), { recursive: true });
           await writeFile(path.join(outDir, file), body);
         }),

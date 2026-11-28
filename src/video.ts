@@ -1,4 +1,4 @@
-// Case-study recordings (`Video` in markdown.tsx) play only while at least half on screen, and
+// Case-study recordings (`Video` in `views/article.ts`) play only while at least half on screen, and
 // never when reduced motion is asked for: otherwise their poster stands still. A loop playing out
 // of view only costs battery.
 

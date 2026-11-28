@@ -1,8 +1,23 @@
+import type { Html } from "@effect/ui/html";
 import * as stylex from "@stylexjs/stylex";
-import { useId } from "preact/hooks";
-import { type Project, workDate } from "./site.ts";
-import { colors, listMarker, media, rowMarker, space, typeScale } from "./tokens.stylex.ts";
-import { Figures, ui, untranslated } from "./ui.tsx";
+import { workDate } from "../site.ts";
+import { colors, listMarker, media, rowMarker, space, typeScale } from "../tokens.stylex.ts";
+import { ui, untranslated } from "../ui.ts";
+import { Figures } from "./figures.ts";
+import { x } from "../x.ts";
+
+/**
+ * A row as it shows: the project's naming fields. A full `Project` is one; the page's props
+ * carry just these.
+ */
+type RowData = {
+  href: string;
+  title: string;
+  descriptor: string;
+  date: string;
+  description: string;
+  group: { $: "Projects"; platform: string } | { $: "Work"; work: string; ongoing: boolean };
+};
 
 /**
  * One project in a three-column subgrid. The parent grid owns the columns; `home` rows live in
@@ -16,13 +31,12 @@ import { Figures, ui, untranslated } from "./ui.tsx";
  * - Work: what was made (`work`) and the date, or since when for work that goes on.
  * Named by what it shows; the full `description` describes it.
  */
-export function Row({ project, first, home }: { project: Project; first: boolean; home: boolean }) {
-  const Title = home ? "h4" : "span";
-  const id = useId();
+export const Row = <M>(h: Html.H<M>, project: RowData, first: boolean, home: boolean) => {
+  const id = `row-${project.href.replaceAll(/[^a-z0-9]+/g, "-")}`;
   const { group } = project;
-  return (
-    <a
-      {...stylex.props(
+  return h.a
+    .class(
+      x(
         rowMarker,
         // The cells' text style, inherited: one set of classes for the row, not one per cell.
         ui.text,
@@ -31,51 +45,35 @@ export function Row({ project, first, home }: { project: Project; first: boolean
         styles.row,
         !first && styles.divided,
         !home && styles.next,
-      )}
-      href={project.href}
+      ),
+    )
+    .attrs({
+      href: project.href,
       // Named by what it shows, in reading order; the full sentence describes it.
-      aria-labelledby={`${id}-title ${id}-descriptor ${id}-end`}
-      aria-describedby={`${id}-description`}
-    >
-      <Title
-        {...stylex.props(ui.respondCell, styles.cell, styles.title)}
-        id={`${id}-title`}
-        data-morph="row"
-        {...untranslated}
-      >
-        {project.title}
-        {/* A row that leaves gildrb.com says so before the click: Inter's own arrow, in the
-            title's colour. */}
-        {project.href.startsWith("https://") && (
-          <span {...stylex.props(styles.leaves)} aria-hidden="true">
-            ↗
-          </span>
-        )}
-      </Title>
-      <span {...stylex.props(ui.respondCell, styles.descriptor)} id={`${id}-descriptor`}>
-        {group.$ === "Work" ? group.work : project.descriptor}
-      </span>
-      {group.$ === "Work" ? (
-        <time
-          {...stylex.props(ui.respondCell, styles.cell, styles.date)}
-          id={`${id}-end`}
-          dateTime={project.date}
-        >
-          <Figures text={workDate(project.date, group.ongoing)} />
-        </time>
-      ) : (
-        <span {...stylex.props(ui.respondCell, styles.cell, styles.date)} id={`${id}-end`}>
-          {group.platform}
-        </span>
-      )}
-      <span {...stylex.props(ui.srOnly)} id={`${id}-description`}>
-        {project.description}
-      </span>
-    </a>
-  );
-}
+      "aria-labelledby": `${id}-title ${id}-descriptor ${id}-end`,
+      "aria-describedby": `${id}-description`,
+    })
+    .children(
+      title(home, h, id, project),
+      h.span
+        .class(x(ui.respondCell, styles.descriptor))
+        .id(`${id}-descriptor`)
+        .children(group.$ === "Work" ? group.work : project.descriptor),
+      group.$ === "Work"
+        ? h.time
+            .class(x(ui.respondCell, styles.cell, styles.date))
+            .id(`${id}-end`)
+            .attr("datetime", project.date)
+            .children(Figures(h, workDate(project.date, group.ongoing)))
+        : h.span
+            .class(x(ui.respondCell, styles.cell, styles.date))
+            .id(`${id}-end`)
+            .children(group.platform),
+      h.span.class(x(ui.srOnly)).id(`${id}-description`).children(project.description),
+    );
+};
 
-const styles = stylex.create({
+const rowStyles = stylex.create({
   /**
    * Desktop: one line on the table's columns (subgrid). Phones: a two-line cell, as in iOS Mail:
    * the title and the fact set right on the first line, the descriptor under them across the row,
@@ -192,3 +190,21 @@ const styles = stylex.create({
     },
   },
 });
+
+const styles = rowStyles;
+/** The row's title, `h4` in the homepage table, `span` beside it; the content is the same. */
+function title<M>(home: boolean, h: Html.H<M>, id: string, project: RowData) {
+  const tag = home ? h.h4 : h.span;
+  return tag
+    .class(x(ui.respondCell, styles.cell, styles.title))
+    .id(`${id}-title`)
+    .attr("data-morph", "row")
+    .attrs(untranslated)
+    .children(
+      project.title,
+      // A row that leaves gildrb.com says so before the click: Inter's own arrow, in the
+      // title's colour.
+      project.href.startsWith("https://") &&
+        h.span.class(x(styles.leaves)).attr("aria-hidden", "true").children("↗"),
+    );
+}

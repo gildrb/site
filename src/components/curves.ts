@@ -1,7 +1,10 @@
+import { Mount, Subscription, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Effect, Queue, Schedule, Schema, Stream } from "effect";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "preact/hooks";
 import { colors, media } from "../tokens.stylex.ts";
-import { ui } from "../ui.tsx";
+import { ui } from "../ui.ts";
+import { x } from "../x.ts";
 
 /**
  * Every glyph in CURVES, in font units (1000 to the em). `code` is the first code point the
@@ -165,6 +168,30 @@ function randomDrawn(current: number): number {
   return others[Math.floor(Math.random() * others.length)] ?? first;
 }
 
+/** The drawn glyph after `current`, wrapping to the first. */
+const nextDrawn = (current: number): number =>
+  drawn[(drawn.indexOf(current) + 1) % drawn.length] ?? first;
+
+/** The glyph a key chooses: `null` when the key means nothing to the specimen. */
+function nextFromKey(key: string, chosen: number): number | null {
+  switch (key) {
+    case "ArrowLeft":
+      return chosen > 0 ? chosen - 1 : null;
+    case "ArrowRight":
+      return chosen < glyphs.length - 1 ? chosen + 1 : null;
+    case "ArrowUp":
+      return vertical(chosen, -1);
+    case "ArrowDown":
+      return vertical(chosen, 1);
+    case "Home":
+      return 0;
+    case "End":
+      return glyphs.length - 1;
+    default:
+      return byCharacter.get(key) ?? null;
+  }
+}
+
 // While nobody points at it, the specimen steps through the drawn glyphs this often.
 const stepEvery = 800;
 /**
@@ -184,6 +211,53 @@ const lines = [
   { label: "Descender", y: descender },
 ];
 
+export const SpecimenMessage = UiSchema.TaggedEnum({
+  ChoseGlyph: { index: Schema.Number },
+  PressedKey: { key: Schema.String },
+  EnteredView: {},
+  LeftView: {},
+  SteppedToGlyph: { index: Schema.Number },
+});
+
+/**
+ * Watches when the glyph wall is on screen, so it steps only while someone can see it. The
+ * IntersectionObserver starts with the wall's presence and reports each change.
+ */
+const WatchGlyphWall = Mount.makeStream("WatchGlyphWall", {}, (node: HTMLDivElement) =>
+  Stream.callback<boolean>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const watcher = new IntersectionObserver(([entry]) => {
+          Queue.offerUnsafe(queue, entry?.isIntersecting === true);
+        });
+        watcher.observe(node);
+        return watcher;
+      }),
+      (watcher) => Effect.sync(() => watcher.disconnect()),
+    ),
+  ).pipe(
+    Stream.map((present) => (present ? SpecimenMessage.EnteredView() : SpecimenMessage.LeftView())),
+  ),
+);
+
+/**
+ * Steps the specimen while it is on screen, nobody has touched it, and motion is allowed: the
+ * case page walks the set in order, the homepage preview jumps at random. Keyed on the chosen
+ * glyph, so each tick starts from the one it stepped to.
+ */
+const StepGlyphs = (cover: boolean, chosen: number) =>
+  Subscription.make("step", [cover, chosen], ([isCover, current]) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return Stream.never;
+    const every = isCover ? jumpEvery : stepEvery;
+    return Stream.fromSchedule(Schedule.spaced(every)).pipe(
+      Stream.map(() =>
+        SpecimenMessage.SteppedToGlyph({
+          index: isCover ? randomDrawn(current) : nextDrawn(current),
+        }),
+      ),
+    );
+  });
+
 /**
  * A CURVES specimen: all 96 glyphs on a grid of 3:4 cells, around a 4:3 showcase that draws
  * the chosen glyph on its cap height, baseline and descender, with its advance width, name and
@@ -193,194 +267,168 @@ const lines = [
  * scales the panel past the window to fill it whole, cropped from the bottom (the homepage
  * preview, `preview.ts`).
  */
-export function Specimen({
-  fill,
-  font,
-  cover,
-  running,
-}: {
-  fill: boolean;
-  font: string;
-  cover: boolean;
-  running: boolean;
-}) {
-  const frame = useRef<HTMLDivElement>(null);
-  const [chosen, setChosen] = useState(first);
-  const [touched, setTouched] = useState(false);
-  const glyph = glyphs[chosen] ?? glyphs[first];
-
-  useEffect(() => {
-    const box = frame.current;
-    if (!box || !running || touched || matchMedia("(prefers-reduced-motion: reduce)").matches)
-      return undefined;
-    let timer = 0;
-    const step = () =>
-      setChosen((index) =>
-        cover ? randomDrawn(index) : (drawn[(drawn.indexOf(index) + 1) % drawn.length] ?? first),
+export const SpecimenNoDeps = Html.component({
+  name: "Specimen",
+  props: Schema.Struct({
+    fill: Schema.Boolean,
+    font: Schema.String,
+    cover: Schema.Boolean,
+    running: Schema.Boolean,
+  }),
+  model: Schema.Struct({
+    chosen: Schema.Number,
+    touched: Schema.Boolean,
+    present: Schema.Boolean,
+  }),
+  message: SpecimenMessage,
+  // What only the DOM knew: presence resets with the element, like the island's fresh mount.
+  restore: () => ({ chosen: first, touched: false, present: false }),
+}).make({
+  init: () => ({ chosen: first, touched: false, present: false }),
+  update: {
+    ChoseGlyph: ($, { index }) => $.evolve({ chosen: index, touched: true }),
+    PressedKey: ($, { key }) => {
+      const next = nextFromKey(key, $.model.chosen);
+      return next === null ? $.model : $.evolve({ chosen: next, touched: true });
+    },
+    EnteredView: ($) => $.evolve({ present: true }),
+    LeftView: ($) => $.evolve({ present: false }),
+    SteppedToGlyph: ($, { index }) => $.evolve({ chosen: index }),
+  },
+  subscriptions: ({ model, props }) => [
+    !model.touched && props.running && model.present && StepGlyphs(props.cover, model.chosen),
+  ],
+  view: (h, model) => {
+    const { fill, font, cover } = h.props;
+    const glyph = glyphs[model.chosen] ?? glyphs[first];
+    if (glyph === undefined) throw new Error(`No glyph at index: ${model.chosen}`);
+    const left = view.width / 2 - (glyph.width * scale) / 2;
+    const shown = character(glyph);
+    return h.div
+      .class(x(ui.artCorner, styles.frame, fill && styles.fill, cover && styles.coverFrame))
+      .onMount(WatchGlyphWall())
+      .children(
+        // The ascent is set so a line box centres the cap height: the cells need no nudging.
+        h
+          .el("style")
+          .children(
+            `@font-face{font-family:"CURVES";font-display:block;src:url("${font}") format("woff2");ascent-override:80.5%;descent-override:14%}`,
+          ),
+        h.div
+          .attr("role", "listbox")
+          .attr("tabindex", "0")
+          .attr("aria-label", "Every CURVES glyph")
+          .attr("aria-activedescendant", `curves-glyph-${model.chosen}`)
+          .class(x(ui.focusRing, styles.panel, cover && styles.coverPanel))
+          .on(
+            "keydown",
+            ({ key, meta, ctrl, alt }) =>
+              meta || ctrl || alt ? undefined : SpecimenMessage.PressedKey({ key }),
+            { preventDefault: true },
+          )
+          .children(
+            h.div
+              .class(x(styles.showcase))
+              .attr("aria-hidden", "true")
+              .children(
+                h.svg
+                  .attr("viewBox", `0 0 ${view.width} ${view.height}`)
+                  .class(x(styles.drawing))
+                  .children(
+                    h.g.attr("transform", `translate(0 ${baseline})`).children(
+                      ...lines.map(({ y }) =>
+                        h.line
+                          .attrs({
+                            x1: "0",
+                            x2: String(view.width),
+                            y1: String(y * scale),
+                            y2: String(y * scale),
+                            "vector-effect": "non-scaling-stroke",
+                          })
+                          .class(x(styles.rule)),
+                      ),
+                      ...[left, left + glyph.width * scale].map((edge) =>
+                        h.line
+                          .attrs({
+                            x1: String(edge),
+                            x2: String(edge),
+                            y1: String(-view.height),
+                            y2: String(view.height),
+                            "vector-effect": "non-scaling-stroke",
+                          })
+                          .class(x(styles.rule)),
+                      ),
+                    ),
+                    h.g
+                      .attr("transform", `translate(${left} ${baseline}) scale(${scale})`)
+                      .children(
+                        shown === ""
+                          ? glyph.code === null &&
+                              // The missing glyph: an open box, 427 by 700 units, 50 in from its origin.
+                              h.rect
+                                .attrs({
+                                  x: "50",
+                                  y: "-700",
+                                  width: "427",
+                                  height: "700",
+                                  "vector-effect": "non-scaling-stroke",
+                                })
+                                .class(x(styles.missing))
+                          : h.svgText
+                              .attrs({ x: "0", y: "0" })
+                              .class(x(styles.glyph))
+                              .children(shown),
+                      ),
+                  ),
+                ...lines.map(({ label, y }) =>
+                  h.span
+                    .class(x(ui.text, styles.lineLabel))
+                    .attr(
+                      "style",
+                      `top:${(((baseline + y * scale) / view.height) * 100).toString()}%;`,
+                    )
+                    .children(label),
+                ),
+                h.span.class(x(ui.text, styles.width)).children(glyph.width.toString()),
+              ),
+            h.dl
+              .class(x(ui.text, styles.facts))
+              .attr("aria-live", "polite")
+              .children(
+                h.dt.class(x(styles.term)).children("Glyph"),
+                h.dd.class(x(styles.value)).children(glyph.name),
+                h.dt.class(x(styles.term)).children("Code"),
+                h.dd.class(x(styles.value, styles.code)).children(codeOf(glyph)),
+                h.dt.class(x(styles.term)).children("Set"),
+                h.dd.class(x(styles.value)).children("96 glyphs, unicase."),
+              ),
+            ...glyphs.map((cell, index) => {
+              const selected = index === model.chosen;
+              const text = character(cell);
+              return h.div
+                .id(`curves-glyph-${index}`)
+                .attr("role", "option")
+                .attr("aria-selected", selected ? "true" : "false")
+                .attr("aria-label", `${cell.name}, ${codeOf(cell)}`)
+                .class(
+                  x(ui.respond, styles.cell, cover && styles.jump, selected && styles.selected),
+                )
+                .on("mouseenter", SpecimenMessage.ChoseGlyph({ index }))
+                .children(
+                  text === ""
+                    ? cell.label === undefined
+                      ? h.span.class(x(styles.box))
+                      : h.span.class(x(ui.text, styles.label)).children(cell.label)
+                    : h.span.class(x(styles.character)).children(text),
+                );
+            }),
+          ),
       );
-    const every = cover ? jumpEvery : stepEvery;
-    const tick = () => {
-      step();
-      timer = window.setTimeout(tick, every);
-    };
-    const watcher = new IntersectionObserver(([entry]) => {
-      window.clearTimeout(timer);
-      if (entry?.isIntersecting === true) timer = window.setTimeout(tick, every);
-    });
-    watcher.observe(box);
-    return () => {
-      window.clearTimeout(timer);
-      watcher.disconnect();
-    };
-  }, [touched, running, cover]);
+  },
+});
 
-  const choose = (index: number) => {
-    setTouched(true);
-    setChosen(index);
-  };
-
-  const keys = (event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const next = (() => {
-      switch (event.key) {
-        case "ArrowLeft":
-          return chosen > 0 ? chosen - 1 : null;
-        case "ArrowRight":
-          return chosen < glyphs.length - 1 ? chosen + 1 : null;
-        case "ArrowUp":
-          return vertical(chosen, -1);
-        case "ArrowDown":
-          return vertical(chosen, 1);
-        case "Home":
-          return 0;
-        case "End":
-          return glyphs.length - 1;
-        default:
-          return byCharacter.get(event.key) ?? null;
-      }
-    })();
-    if (next === null) return;
-    event.preventDefault();
-    choose(next);
-  };
-
-  if (glyph === undefined) return null;
-  const left = view.width / 2 - (glyph.width * scale) / 2;
-  const shown = character(glyph);
-  return (
-    <div
-      ref={frame}
-      {...stylex.props(ui.artCorner, styles.frame, fill && styles.fill, cover && styles.coverFrame)}
-    >
-      <style
-        dangerouslySetInnerHTML={{
-          // The ascent is set so a line box centres the cap height: the cells need no nudging.
-          __html: `@font-face{font-family:"CURVES";font-display:block;src:url("${font}") format("woff2");ascent-override:80.5%;descent-override:14%}`,
-        }}
-      />
-      <div
-        role="listbox"
-        tabIndex={0}
-        aria-label="Every CURVES glyph"
-        aria-activedescendant={`curves-glyph-${chosen}`}
-        onKeyDown={keys}
-        {...stylex.props(ui.focusRing, styles.panel, cover && styles.coverPanel)}
-      >
-        <div {...stylex.props(styles.showcase)} aria-hidden="true">
-          <svg viewBox={`0 0 ${view.width} ${view.height}`} {...stylex.props(styles.drawing)}>
-            <g transform={`translate(0 ${baseline})`}>
-              {lines.map(({ y }) => (
-                <line
-                  x1={0}
-                  x2={view.width}
-                  y1={y * scale}
-                  y2={y * scale}
-                  vector-effect="non-scaling-stroke"
-                  {...stylex.props(styles.rule)}
-                />
-              ))}
-              {[left, left + glyph.width * scale].map((x) => (
-                <line
-                  x1={x}
-                  x2={x}
-                  y1={-view.height}
-                  y2={view.height}
-                  vector-effect="non-scaling-stroke"
-                  {...stylex.props(styles.rule)}
-                />
-              ))}
-            </g>
-            <g transform={`translate(${left} ${baseline}) scale(${scale})`}>
-              {shown === "" ? (
-                glyph.code === null && (
-                  // The missing glyph: an open box, 427 by 700 units, 50 in from its origin.
-                  <rect
-                    x={50}
-                    y={-700}
-                    width={427}
-                    height={700}
-                    vector-effect="non-scaling-stroke"
-                    {...stylex.props(styles.missing)}
-                  />
-                )
-              ) : (
-                <text x={0} y={0} {...stylex.props(styles.glyph)}>
-                  {shown}
-                </text>
-              )}
-            </g>
-          </svg>
-          {lines.map(({ label, y }) => (
-            <span
-              {...stylex.props(ui.text, styles.lineLabel)}
-              style={{ top: `${((baseline + y * scale) / view.height) * 100}%` }}
-            >
-              {label}
-            </span>
-          ))}
-          <span {...stylex.props(ui.text, styles.width)}>{glyph.width}</span>
-        </div>
-        <dl {...stylex.props(ui.text, styles.facts)} aria-live="polite">
-          <dt {...stylex.props(styles.term)}>Glyph</dt>
-          <dd {...stylex.props(styles.value)}>{glyph.name}</dd>
-          <dt {...stylex.props(styles.term)}>Code</dt>
-          <dd {...stylex.props(styles.value, styles.code)}>{codeOf(glyph)}</dd>
-          <dt {...stylex.props(styles.term)}>Set</dt>
-          <dd {...stylex.props(styles.value)}>96 glyphs, unicase.</dd>
-        </dl>
-        {glyphs.map((cell, index) => {
-          const selected = index === chosen;
-          const text = character(cell);
-          return (
-            <div
-              id={`curves-glyph-${index}`}
-              role="option"
-              aria-selected={selected}
-              aria-label={`${cell.name}, ${codeOf(cell)}`}
-              onPointerEnter={() => choose(index)}
-              {...stylex.props(
-                ui.respond,
-                styles.cell,
-                cover && styles.jump,
-                selected && styles.selected,
-              )}
-            >
-              {text === "" ? (
-                cell.label === undefined ? (
-                  <span {...stylex.props(styles.box)} />
-                ) : (
-                  <span {...stylex.props(ui.text, styles.label)}>{cell.label}</span>
-                )
-              ) : (
-                <span {...stylex.props(styles.character)}>{text}</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+/** No Command.Service of its own: the plain name carries nothing to provide. */
+export const Specimen = SpecimenNoDeps;
 
 // Each cell draws the hairline on its right and bottom; the frame draws the outer edge.
 const grid = `1px 0 0 ${colors.hairline}, 0 1px 0 ${colors.hairline}`;

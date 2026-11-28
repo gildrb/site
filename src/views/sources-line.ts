@@ -1,7 +1,9 @@
+import type { Html } from "@effect/ui/html";
 import * as stylex from "@stylexjs/stylex";
-import type { Link } from "./site.ts";
-import { colors } from "./tokens.stylex.ts";
-import { type Style, ui } from "./ui.tsx";
+import type { Link } from "../site.ts";
+import { colors } from "../tokens.stylex.ts";
+import { ui } from "../ui.ts";
+import { x } from "../x.ts";
 
 /** Where a link goes, as people read an address: no scheme, no `www.`, no trailing slash. */
 function destination(href: string): string {
@@ -14,26 +16,21 @@ function destination(href: string): string {
  * "Source" or "Sources", then the address each link goes to, so the parties involved (the code, a
  * site, posts) are named. The source code sits under the opening; other links end the page.
  */
-export function SourcesLine({ links, style }: { links: readonly Link[]; style?: Style }) {
-  return (
-    <p {...stylex.props(ui.prose, styles.line, style)}>
-      <span {...stylex.props(styles.label)}>{links.length === 1 ? "Source: " : "Sources: "}</span>
-      {links.map(({ label, href }, index) => (
-        <>
-          {index > 0 && ", "}
-          <a
-            {...stylex.props(ui.focusRing, ui.quiet, ui.respond, styles.address)}
-            href={href}
-            rel="noopener noreferrer"
-            aria-label={`${label}: ${destination(href)}`}
-          >
-            {destination(href)}
-          </a>
-        </>
-      ))}
-    </p>
+export const SourcesLine = <M>(h: Html.H<M>, links: readonly Link[]) =>
+  h.p.class(x(ui.prose, styles.line)).children(
+    h.span.class(x(styles.label)).children(links.length === 1 ? "Source: " : "Sources: "),
+    links.flatMap(({ label, href }, index) => [
+      index > 0 && ", ",
+      h.a
+        .class(x(ui.focusRing, ui.quiet, ui.respond, styles.address))
+        .attrs({
+          href,
+          rel: "noopener noreferrer",
+          "aria-label": `${label}: ${destination(href)}`,
+        })
+        .children(destination(href)),
+    ]),
   );
-}
 
 const styles = stylex.create({
   /** The name in full contrast, as the page's headings. */

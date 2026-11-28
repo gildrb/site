@@ -1,138 +1,36 @@
-import { type FunctionComponent, h, hydrate } from "preact";
 import { align } from "./align.ts";
-import type { Islands } from "./island.tsx";
-import { Email } from "./islands/email.tsx";
-import { Portfolio } from "./islands/portfolio.tsx";
-import { compareRows, origin, type SortDirection, type SortKey } from "./site.ts";
 import { loadPagesAhead } from "./ahead.ts";
+import { compareRows, origin, type SortDirection, type SortKey } from "./site.ts";
 import { enableKeys } from "./keys.ts";
 import { enablePreview } from "./preview.ts";
 import { autoplayVideos } from "./video.ts";
-import { enableZoom } from "./zoom.ts";
 import { morphSettled } from "./settle.ts";
+import { enableZoom } from "./zoom.ts";
 
 enableZoom();
-autoplayVideos();
 loadPagesAhead();
+// After the navigation morph's trip has its frames back: hydration and the recordings'
+// autoplay start once the page has settled (`settle.ts`).
+void morphSettled().then(() => {
+  // The Effect UI pages carry their state in #state; hydrate them from their own entry, so a
+  // static-only page never loads the framework.
+  if (document.getElementById("app") !== null) {
+    import("./effect-client.ts").catch((error) =>
+      console.error("The hydration entry failed to load", error),
+    );
+  }
+  autoplayVideos();
+});
 // After `enableZoom`: an enlarged artwork takes Escape first, before it can mean "go home".
 enableKeys();
 enablePreview();
-bridgeConverter();
 
-/**
- * Archetypon's converter hydrates once its chunk loads, after the page. Until then "Choose files"
- * would do nothing and a dropped file would open in the browser in place of the page: this opens
- * the converter's file input and puts dropped files into it, where the converter finds them when
- * it mounts. It stands down once the input carries `data-live` (set by the converter).
- */
-function bridgeConverter() {
-  const converter = document.querySelector<HTMLElement>('[data-island="archetypon"]');
-  const input = converter?.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!converter || !input) return;
-  const early = () => input.dataset.live === undefined;
-  converter.addEventListener("click", (event) => {
-    if (!early() || !(event.target instanceof Element)) return;
-    if (event.target.closest("[data-pick]")) input.click();
-  });
-  addEventListener("dragover", (event) => {
-    if (early() && event.dataTransfer?.types.includes("Files") === true) event.preventDefault();
-  });
-  addEventListener("drop", (event) => {
-    if (!early() || !event.dataTransfer?.types.includes("Files")) return;
-    event.preventDefault();
-    input.files = event.dataTransfer.files;
-  });
-}
-
-const islands: { [Name in keyof Islands]: () => Promise<Islands[Name]> | Islands[Name] } = {
-  email: () => Email,
-  portfolio: () => Portfolio,
-  // Only the Heph case study shows the terminal; keep it out of the homepage bundle.
-  heph: () => import("./islands/heph.tsx").then((module) => module.Terminal),
-  // Only Archetypon's page (archetypon.gildrb.com) runs the converter; its engine loads once the
-  // page is idle, or when files come near.
-  archetypon: () => import("./islands/archetypon.tsx").then((module) => module.Converter),
-  // Only product pages show copyable commands.
-  command: () => import("./islands/command.tsx").then((module) => module.Command),
-  // The CURVES case study and the homepage preview show the glyph wall; it loads after the page.
-  curves: () => import("./islands/curves.tsx").then((module) => module.Specimen),
-  // Only the Ben Davis case study plays the mark.
-  "ben-davis": () => import("./islands/ben-davis.tsx").then((module) => module.Fold),
-};
-
-function isIslandName(value: string | undefined): value is keyof Islands {
-  return value !== undefined && Object.hasOwn(islands, value);
-}
-
-// The islands are already server-rendered: let the first frame paint, then hydrate each one in
-// its own task, and the Heph terminal only once it comes near the viewport.
-function hydrateIsland(element: HTMLElement) {
-  const name = element.dataset.island;
-  if (!isIslandName(name)) throw new Error(`Unknown island: ${name}`);
-  void hydrateNamed(name, element);
-}
-
-/** One case per island, so each component meets the props type it was rendered with. */
-async function hydrateNamed(name: keyof Islands, element: HTMLElement): Promise<void> {
-  switch (name) {
-    case "email":
-      return mount(await islands.email(), element);
-    case "portfolio":
-      return mount(await islands.portfolio(), element);
-    case "heph":
-      return mount(await islands.heph(), element);
-    case "archetypon":
-      return mount(await islands.archetypon(), element);
-    case "command":
-      return mount(await islands.command(), element);
-    case "curves":
-      return mount(await islands.curves(), element);
-    case "ben-davis":
-      return mount(await islands["ben-davis"](), element);
-    default: {
-      const _: never = name;
-      return _;
-    }
-  }
-}
-
-/** `Island` serialized these props from the same component's props on the server. */
-function mount<Props extends object>(component: FunctionComponent<Props>, element: HTMLElement) {
-  const props: Props = JSON.parse(element.dataset.props ?? "{}");
-  hydrate(h(component, props), element);
-}
-
-const nearViewport = new IntersectionObserver(
-  (entries) => {
-    for (const { isIntersecting, target } of entries) {
-      const island = target.parentElement;
-      if (!isIntersecting || !island) continue;
-      nearViewport.unobserve(target);
-      hydrateIsland(island);
-    }
-  },
-  { rootMargin: "50%" },
-);
-
-// After the navigation morph (`settle.ts`): the trip needs the frames hydration would take.
-void morphSettled().then(() => {
-  requestAnimationFrame(() => {
-    for (const element of document.querySelectorAll<HTMLElement>("[data-island]")) {
-      // Island wrappers are `display: contents` and have no box to observe; watch their content.
-      const content = element.firstElementChild;
-      if (element.dataset.island === "heph" && content) nearViewport.observe(content);
-      else setTimeout(() => hydrateIsland(element));
-    }
-  });
-});
-
-// The first alignment already ran inline before the first paint; keep it current afterwards.
 const updateLayout = () => align();
 const resized = new ResizeObserver(() => setTimeout(updateLayout, 0));
 for (const target of [
   document.querySelector("main"),
   document.querySelector("aside nav"),
-  document.querySelector("[data-island=portfolio]")?.firstElementChild,
+  document.querySelector("[data-portfolio]"),
 ]) {
   if (target) resized.observe(target);
 }

@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 // Desktop homepage: the row under the pointer, in keyboard focus or selected with J and K
 // (`keys.ts`) shows its page's lead picture (`Previews` in home.tsx). The page carries only the
 // empty room below the table, and the pictures as data in its head; after the first paint, when
@@ -9,9 +10,9 @@
 // Projects with Work slid down by its height (`Slot`).
 
 import * as stylex from "@stylexjs/stylex";
-import { h, render } from "preact";
 import { previewFrame, previewGrid, previewStyles as styles, wall } from "./preview-frame.ts";
-import { ui } from "./ui.tsx";
+import { onHydrationComplete } from "./hydrated.ts";
+import { ui } from "./ui.ts";
 
 /** A still picture: its file and, where it has more widths, their set. */
 type Still = { src: string; srcset: string | null };
@@ -57,6 +58,12 @@ type Picture = {
  * table. Each picture lives in one of the two, so none ever changes place.
  */
 export function enablePreview(): void {
+  // The preview room lives inside the hydrated tree: pictures appended before the framework
+  // adopts the page would be removed by adoption, so wait until it has.
+  onHydrationComplete(enable);
+}
+
+function enable(): void {
   const area = document.querySelector<HTMLElement>("[data-previews]");
   const slotFrame = document.querySelector<HTMLElement>("[data-slot-frame]");
   const list = document.querySelector<HTMLElement>("[data-rows]");
@@ -406,13 +413,19 @@ async function fill(picture: Picture): Promise<boolean> {
       return ready;
     }
     case "Specimen": {
-      // Split out, as the case page's island is (`client.ts`): the homepage loads it only when idle.
-      const { Specimen } = await import("./islands/curves.tsx");
-      const draw = (running: boolean) =>
-        render(h(Specimen, { fill: true, cover: true, font: data.font, running }), box);
-      // It steps through its glyphs only while it shows (`running`).
-      draw(false);
-      picture.animate = draw;
+      // Split out, as the case page's component is (`case-page.ts`): the homepage loads it only
+      // when the room may show it.
+      const { BrowserHost } = await import("@effect/ui/html");
+      const { Specimen } = await import("./components/curves.ts");
+      const props = { fill: true, cover: true, font: data.font, running: true };
+      void Effect.gen(function* () {
+        const root = yield* BrowserHost.mountEffect(Specimen, props, box, { key: "preview" });
+        // It steps through its glyphs only while it shows (`running`).
+        picture.animate = (on) => {
+          root.setProps({ ...props, running: on });
+        };
+        yield* Effect.never;
+      }).pipe(Effect.scoped, Effect.runFork);
       return document.fonts.load('1em "CURVES"').then(
         (faces) => faces.length > 0,
         () => false,
@@ -428,7 +441,7 @@ async function fill(picture: Picture): Promise<boolean> {
       box.append(grid);
       const tiles = Array.from({ length: wall.columns * wall.rows }, () => {
         const tile = document.createElement("div");
-        tile.className = stylex.props(styles.tile).className ?? "";
+        tile.className = stylex.props(styles.tile, styles.tileGround).className ?? "";
         grid.append(tile);
         return tile;
       });

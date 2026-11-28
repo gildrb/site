@@ -1,4 +1,7 @@
 export const origin = "https://gildrb.com";
+
+/** The link-preview image's shape, rendered at build time (`og.tsx`). */
+export const shareFrame = { width: 1200, height: 630 } as const;
 export const email = "g@gildrb.com";
 
 export type Link = { label: string; href: string };
@@ -264,6 +267,9 @@ export function caseWork(item: Case) {
 }
 
 /** Software I make. Its page is `gildrb.com/<slug>`, unless it has a site of its own. */
+export const slugs = cases.map((item) => item.slug);
+
+/** Software I make. Its page is `gildrb.com/<slug>`, unless it has a site of its own. */
 export type Product = Row & {
   slug: string;
   /** Old slugs; `gildrb.com/<former>` redirects to the product's page. */
@@ -425,8 +431,6 @@ function groupRank(group: Group): number {
     }
   }
 }
-
-export const slugs = cases.map((item) => item.slug);
 
 /** Where people and agents find the API, MCP server and Markdown access. */
 export const developers = {
