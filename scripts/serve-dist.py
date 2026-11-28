@@ -9,10 +9,10 @@ os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dist"))
 class Handler(http.server.SimpleHTTPRequestHandler):
     def translate_path(self, path):
         resolved = super().translate_path(path)
-        if resolved.endswith(".html") or os.path.isdir(resolved):
-            return resolved
+        # Pages serves the page's html even when a directory shares the slug's name
+        # (/ben-davis holds the lottie assets), so the html candidate goes first.
         candidate = resolved + ".html"
-        if os.path.isfile(candidate):
+        if not resolved.endswith(".html") and os.path.isfile(candidate):
             return candidate
         return resolved
 

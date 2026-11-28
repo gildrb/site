@@ -3,9 +3,11 @@
  * of showing them appear. When a pointer rests on a link to another page of this site, a finger
  * touches it, or the keyboard focuses it, the page is fetched and the images of its first screen
  * are loaded into the cache. Chrome also prerenders the page
- * itself (the speculation rules in `layout.tsx`); this covers every other browser and the images
+ * itself (the speculation rules in `document.ts`); this covers every other browser and the images
  * a prerender leaves for later.
  */
+
+import { onHydrationComplete } from "./hydrated.ts";
 
 /** The images a page shows first: enough for a tall screen of the article. */
 const firstScreen = 6;
@@ -75,6 +77,8 @@ export function loadPagesAhead(): void {
   document.addEventListener("pointerover", intent, { passive: true });
   document.addEventListener("touchstart", intent, { passive: true });
   document.addEventListener("focusin", intent);
-  if (document.readyState === "complete") whenIdle();
-  else addEventListener("load", whenIdle, { once: true });
+  // The lazy-to-eager upgrade must land after hydration: the framework's first render applies
+  // the view's `loading` attributes and would revert an earlier one. Idle ordering keeps the
+  // batch out of the way of the page's own loading (`whenIdle`).
+  onHydrationComplete(() => whenIdle());
 }

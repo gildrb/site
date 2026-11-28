@@ -1,19 +1,9 @@
-import { Component } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
-/** The heavy demos load in chunks of their own: most case studies show none of them. */
-const Specimen = Component.lazy("Specimen", () =>
-  import("../components/curves.ts").then((module) => module.Specimen),
-);
-const Fold = Component.lazy("Fold", () =>
-  import("../components/ben-davis.ts").then((module) => module.Fold),
-);
-const Terminal = Component.lazy("Terminal", () =>
-  import("../components/heph.ts").then((module) => module.Terminal),
-);
-const Converter = Component.lazy("Converter", () =>
-  import("../components/archetypon.ts").then((module) => module.Converter),
-);
+import { Converter } from "../components/archetypon.ts";
+import { Fold } from "../components/ben-davis.ts";
+import { Specimen } from "../components/curves.ts";
+import { Terminal } from "../components/heph.ts";
 import { Row } from "../views/row.ts";
 import { SourcesLine } from "../views/sources-line.ts";
 import { Article, type Demo, type MediaSource } from "../views/article.ts";
@@ -94,13 +84,11 @@ function demosOf<M>(h: Html.H<M>, assets: DemoAssetsData): Demo<M> {
               sizes,
             },
           },
-          fallback: () => h.span,
         });
       case "curves-demo":
         return Specimen(h, {
           key: "curves-demo",
           props: { fill: banner, cover: false, font: assets.curvesFont, running: true },
-          fallback: () => h.span,
         });
       case "ben-davis-demo":
         return Fold(h, {
@@ -110,7 +98,6 @@ function demosOf<M>(h: Html.H<M>, assets: DemoAssetsData): Demo<M> {
             player: assets.benDavisPlayer,
             animation: assets.benDavisAnimation,
           },
-          fallback: () => h.span,
         });
       default:
         return false;
@@ -302,7 +289,6 @@ export const ProductPage = Html.component({
               : Converter(h, {
                   key: "converter",
                   props: { wasm: demoAssets.converterWasm },
-                  fallback: () => h.span,
                 }),
           }),
         ),
